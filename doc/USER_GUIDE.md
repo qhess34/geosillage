@@ -565,7 +565,7 @@ and **send only the differences**, without republishing:
    come back).
 
 A wanted orientation of 0° is sent as 0.01°: the Panoramax viewer ignores a yaw of 0 and falls back to the file's
-orientation; 0.01° on the instance counts as 0 (nothing sent again).
+orientation; 0.01° on the instance counts as 0 (nothing sent again). A photo at 0° on the instance whose file has another orientation is corrected too.
 
 This comparison exists for sequences published **by the application**. For sequences already online (published
 otherwise, or old), create a **Panoramax project** (below).

@@ -595,7 +595,7 @@ et **envoyer seulement les différences**, sans republier :
    supprimées ne reviennent pas).
 
 Une orientation voulue à 0° est envoyée comme 0,01° : la visionneuse Panoramax ignore un lacet nul et retombe sur
-l'orientation du fichier ; 0,01° sur l'instance compte comme 0 (pas de renvoi).
+l'orientation du fichier ; 0,01° sur l'instance compte comme 0 (pas de renvoi). Une photo à 0° sur l'instance dont le fichier a une autre orientation est aussi corrigée.
 
 Cette comparaison existe pour les séquences publiées **par l'application**. Pour des séquences déjà en ligne
 (publiées autrement, ou anciennes), créer un **projet Panoramax** (ci-dessous).

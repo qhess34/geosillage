@@ -583,6 +583,8 @@ def _server_values(f: dict) -> dict:
         "lon": lon,
         "heading": p.get("view:azimuth"),
         "yaw": float(p.get("pers:yaw") or 0.0) % 360.0,
+        # orientation stored in the file itself (the viewer falls back to it when pers:yaw is 0)
+        "file_yaw": float((p.get("exif") or {}).get("Xmp.GPano.PoseHeadingDegrees") or 0.0) % 360.0,
         "pitch": float(p.get("pers:pitch") or 0.0),
         "roll": float(p.get("pers:roll") or 0.0),
     }
@@ -599,6 +601,8 @@ def _changes(exp: dict, srv: dict) -> dict:
         return body
     if abs((exp["yaw"] - srv["yaw"] + 180) % 360 - 180) > YAW_TOLERANCE:
         body["yaw"] = exp["yaw"]
+    elif exp["yaw"] == NUDGE and srv["yaw"] < 0.005 and min(srv["file_yaw"], 360.0 - srv["file_yaw"]) > YAW_TOLERANCE:
+        body["yaw"] = NUDGE  # pers:yaw 0 is ignored by the viewer, which shows the file's non-zero orientation
     if (exp["yaw"] > NUDGE or "yaw" in body) and (abs(srv["pitch"]) < NUDGE / 2 or abs(srv["roll"]) < NUDGE / 2):
         # the viewer applies a yaw only when pitch and roll are both non-zero
         body.update(pitch=srv["pitch"] or NUDGE, roll=srv["roll"] or NUDGE)

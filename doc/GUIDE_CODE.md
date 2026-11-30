@@ -373,7 +373,7 @@ connexion, jeton privé, paramètres de l'envoi, reprise, réexport préalable, 
 
 Lacet voulu 0 (|yaw| < 0,005) pour une photo 360 : `_expected` donne `NUDGE` (0,01°), car le viewer ignore `pers:yaw = 0`
 et retombe sur `PoseHeadingDegrees` du fichier ; l'écart avec 0 côté serveur est sous `YAW_TOLERANCE` (pas de renvoi).
-L'export et l'écriture EXIF ne changent pas.
+Si le serveur est déjà à 0 mais que le fichier (`properties.exif['Xmp.GPano.PoseHeadingDegrees']`) a une orientation non nulle, `_changes` envoie aussi 0,01° ; fichier à 0 ou absent : rien. L'export et l'écriture EXIF ne changent pas.
 
 `panoramax.py` (`link`, `compare`, `push`, `revert`), routes `…/sequences/{sid}/panoramax/{link,compare,push,revert}`,
 interface `PublishedEdit.tsx` (onglet Séquences). L'API Panoramax permet de modifier une photo publiée

@@ -402,6 +402,25 @@ def test_panoramax_wanted_yaw_zero_is_sent_as_nudge(account):
         assert client.get(f"{base}/compare").json()["photos_to_update"] == 0  # 0.01 on the server = 0 wanted
 
 
+def test_panoramax_yaw_zero_on_server_depends_on_file_orientation(account):
+    """pers:yaw 0 with a non-zero orientation in the file: the viewer shows the file's value, so 0.01 is sent;
+    with a file at 0 (or absent), nothing to send."""
+    with TestClient(main.app) as client:
+        connect(client, account)
+        cid = account.add_sequence(6)
+        for i, f in enumerate(account.items[cid].values()):
+            if i < 3:
+                f["properties"]["exif"] = {"Xmp.GPano.PoseHeadingDegrees": "318.4"}
+        pid = client.post("/api/panoramax/projects", json={"name": "F", "collections": [cid]}).json()["id"]
+        wait_jobs(client, pid)
+        (seq,) = client.get(f"/api/projects/{pid}/sequences").json()["sequences"]
+        base = f"/api/projects/{pid}/sequences/{seq['id']}/panoramax"
+        assert client.get(f"{base}/compare").json()["photos_to_update"] == 3
+        client.post(f"{base}/push", json={})
+        wait_jobs(client, pid)
+        assert len(account.patches) == 3 and all(b["yaw"] == pytest.approx(0.01) for _, b in account.patches)
+
+
 def test_panoramax_project_refuses_file_operations(account):
     with TestClient(main.app) as client:
         connect(client, account)
