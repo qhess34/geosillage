@@ -1737,3 +1737,22 @@ a.button-link:hover {
   }
 }
 
+
+.history-list {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  max-height: 50vh;
+  overflow: auto;
+}
+.history-list li {
+  display: grid;
+  grid-template-columns: 8.5em 1fr auto;
+  gap: 8px;
+  align-items: center;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border, #ddd);
+}
+.history-list li.undone {
+  opacity: 0.5;
+}

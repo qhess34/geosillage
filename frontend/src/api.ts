@@ -277,6 +277,14 @@ export interface Sequence {
   headings: HeadingStats
 }
 
+export interface HistoryOp {
+  id: number
+  ts: number
+  label: string
+  summary: string
+  undone: number
+}
+
 export interface UndoState {
   undo: string | null
   redo: string | null
@@ -416,6 +424,9 @@ export const api = {
   removePhotos: (id: string, ids: number[]) => req<SeqState>('POST', `/api/projects/${id}/sequences/remove-photos`, { ids }),
   undo: (id: string) => req<SeqState & { done: string }>('POST', `/api/projects/${id}/undo`),
   redo: (id: string) => req<SeqState & { done: string }>('POST', `/api/projects/${id}/redo`),
+  history: (id: string) => req<{ ops: HistoryOp[]; max_ops: number }>('GET', `/api/projects/${id}/history`),
+  revertHistory: (id: string, op_id: number) =>
+    req<SeqState & { n: number; action: 'undo' | 'redo' }>('POST', `/api/projects/${id}/history/revert`, { op_id }),
   setHeading: (id: string, photo: number, value: number | null) =>
     req<{ undo: UndoState }>('PUT', `/api/projects/${id}/photos/${photo}/heading`, { value }),
   headingSource: (id: string, source: 'track' | 'device') =>

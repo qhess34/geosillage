@@ -28,6 +28,7 @@ import PhotoTab, { SeqButtons, TravelSection } from './PhotoTab'
 import RideSettings from './RideSettings'
 import SummaryTab from './SummaryTab'
 import JobBar from './JobBar'
+import { HistoryDialog } from './HistoryDialog'
 import { ConfirmExclude, ConfirmInterpolate, ConfirmYaw, HelpDialog, RangeValueDialog } from './ProjectDialogs'
 import { contextMenuItems, MenuContext, SnapOpen, ValueDlg, YawReset } from './contextMenuItems'
 import { useShortcuts } from './shortcuts'
@@ -132,6 +133,7 @@ export default function ProjectView({ projectId, onBack }: { projectId: string; 
   const [tab, setTab] = useState<Tab>(!savedView.tab || (savedView.tab as string) === 'photo' ? 'gps' : savedView.tab)
   const [showImport, setShowImport] = useState(false)
   const [showHelp, setShowHelp] = useState(false)
+  const [showHistory, setShowHistory] = useState(false)
   const [confirmExclude, setConfirmExclude] = useState<{ range: [number, number]; n: number } | null>(null)
   const [addingBasemap, setAddingBasemap] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
@@ -651,6 +653,9 @@ export default function ProjectView({ projectId, onBack }: { projectId: string; 
             <button disabled={!undoState.redo} onClick={() => undoRedo('redo')} title={undoState.redo ? t('pv.redoTitle', { name: undoState.redo }) : t('pv.nothingRedo')}>
               {t('pv.redo')}
             </button>
+            <button onClick={() => setShowHistory(true)} title={t('pv.historyTitle')}>
+              {t('pv.history')}
+            </button>
           </div>
           {!isPnx && (
             <div className="btn-group" role="group" aria-label={t('pv.cutGroup')}>
@@ -1073,6 +1078,9 @@ export default function ProjectView({ projectId, onBack }: { projectId: string; 
           }}
           onError={fail}
         />
+      )}
+      {showHistory && (
+        <HistoryDialog projectId={projectId} onClose={() => setShowHistory(false)} onDone={applyState} onError={fail} />
       )}
       {showHelp && <HelpDialog onClose={() => setShowHelp(false)} />}
     </div>

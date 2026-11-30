@@ -203,7 +203,23 @@ def do_redo(pid: str):
 @router.get("/history")
 def get_history(pid: str):
     with db.open_project(pid) as conn:
-        return undo.history(conn)
+        return {"ops": undo.history(conn), "max_ops": undo.MAX_OPS}
+
+
+class RevertIn(BaseModel):
+    op_id: int
+
+
+@router.post("/history/revert")
+def revert_history(pid: str, body: RevertIn):
+    """Back to the state after one journal entry (or forward to it when undone), in one request."""
+    with db.open_project(pid) as conn:
+        try:
+            res = undo.revert_to(conn, body.op_id)
+        except undo.UnknownOp:
+            raise HTTPException(404, "Action introuvable dans l'historique")
+        headings.recompute(conn)
+        return {**res, **_state(conn)}
 
 
 # ---- Headings ----

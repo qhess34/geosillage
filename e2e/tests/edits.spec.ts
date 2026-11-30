@@ -50,3 +50,24 @@ test('réglages : un seuil hors limites est refusé avec un message en français
   await dlg.locator('div', { has: page.getByRole('heading', { name: 'Points à vérifier (ce projet)' }) }).last().getByRole('button', { name: 'Enregistrer' }).click()
   await expect(page.locator('.error.banner')).toContainText('Réglage invalide')
 })
+
+test('historique : revenir à un état précédent puis rétablir', async ({ page, request }) => {
+  const pid = await newProject(request, 'Historique')
+  await request.post(`/api/projects/${pid}/photos/exclude`, { data: { start_idx: 0, end_idx: 4 } })
+  await request.post(`/api/projects/${pid}/photos/exclude`, { data: { start_idx: 10, end_idx: 14 } })
+  const excluded = async () => (await rows(request, pid)).filter((r) => r.excluded === 1).length
+  expect(await excluded()).toBe(10)
+  await openProject(page, 'Historique')
+  await page.getByRole('button', { name: /Historique/ }).click()
+  const dlg = page.getByRole('dialog', { name: 'Historique des modifications' })
+  await expect(dlg.getByTestId('history-op')).toHaveCount(2)
+  await expect(dlg).toContainText('exclusion')
+  await dlg.getByTestId('history-op').nth(1).getByRole('button', { name: 'Revenir à cet état' }).click()
+  await expect(page.getByRole('alertdialog')).toContainText('Annuler les 1 actions plus récentes')
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Revenir à cet état' }).click()
+  await expect.poll(excluded).toBe(5)
+  // the undone action stays listed (greyed out) and can be redone
+  await page.getByRole('button', { name: /Historique/ }).click()
+  await dlg.getByTestId('history-op').first().getByRole('button', { name: "Rétablir jusqu'ici" }).click()
+  await expect.poll(excluded).toBe(10)
+})
