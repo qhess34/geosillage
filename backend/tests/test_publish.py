@@ -8,7 +8,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app import config, db, main, panoramax
+from app import config, db, jobs, main, panoramax
 
 from .test_import import wait_jobs
 
@@ -479,7 +479,7 @@ def test_publish_retries_transient_errors(project, fake, monkeypatch):
     client, pid, seqs = project
     connect(client, fake)
     pauses = []
-    monkeypatch.setattr(panoramax, "_pause", pauses.append)
+    monkeypatch.setattr(panoramax, "_pause", lambda s, *a, **k: pauses.append(s))
     fake.faults = [
         ["POST", "/api/upload_sets", httpx.Response(503, headers={"Retry-After": "7"}, json={})],
         ["POST", "/files", "after"],  # file received, answer lost: the new attempt gets 409
@@ -494,7 +494,7 @@ def test_publish_retries_transient_errors(project, fake, monkeypatch):
 def test_publish_tolerates_errors_while_waiting(project, fake, monkeypatch):
     client, pid, seqs = project
     connect(client, fake)
-    monkeypatch.setattr(panoramax, "_pause", lambda s: None)
+    monkeypatch.setattr(panoramax, "_pause", lambda s, *a, **k: None)
     real = fake.handle
     calls = {"n": 0}
 
@@ -513,7 +513,7 @@ def test_publish_tolerates_errors_while_waiting(project, fake, monkeypatch):
 def test_lost_creation_answer_reuses_the_upload_set(project, fake, monkeypatch):
     client, pid, seqs = project
     connect(client, fake)
-    monkeypatch.setattr(panoramax, "_pause", lambda s: None)
+    monkeypatch.setattr(panoramax, "_pause", lambda s, *a, **k: None)
     fake.faults = [["POST", "/api/upload_sets", "after"], ["GET", "/me/upload_sets", "before"]]
     publish_ok(client, pid, seqs, fake)
 
@@ -521,7 +521,7 @@ def test_lost_creation_answer_reuses_the_upload_set(project, fake, monkeypatch):
 def test_publish_gives_up_on_a_lasting_timeout(project, fake, monkeypatch):
     client, pid, seqs = project
     connect(client, fake)
-    monkeypatch.setattr(panoramax, "_pause", lambda s: None)
+    monkeypatch.setattr(panoramax, "_pause", lambda s, *a, **k: None)
     fake.faults = [["POST", "/complete", "before"] for _ in range(panoramax.ATTEMPTS)]
     client.post(f"/api/projects/{pid}/publish", json={"sequence_ids": [seqs[0]["id"]]})
     wait_jobs(client, pid)
@@ -529,3 +529,52 @@ def test_publish_gives_up_on_a_lasting_timeout(project, fake, monkeypatch):
     assert job["state"] == "error" and "ReadTimeout" in job["message"] and "reprendra" in job["message"]
     assert "tok" not in job["message"]
     publish_ok(client, pid, seqs, fake)  # started again: completes the same upload set
+
+
+def _spy_messages(monkeypatch):
+    msgs = []
+    for name in ("progress", "note"):
+        real = getattr(jobs.JobContext, name)
+
+        def spy(self, *a, _real=real, **k):
+            m = k.get("message") or next((x for x in a if isinstance(x, str)), None)
+            if m:
+                msgs.append(m)
+            return _real(self, *a, **k)
+
+        monkeypatch.setattr(jobs.JobContext, name, spy)
+    return msgs
+
+
+def test_publish_reports_every_phase_and_retries(project, fake, monkeypatch):
+    client, pid, seqs = project
+    connect(client, fake)
+    msgs = _spy_messages(monkeypatch)
+    fake.faults = [["POST", "/api/upload_sets", httpx.Response(503, headers={"Retry-After": "7"}, json={})]]
+    publish_ok(client, pid, seqs, fake)
+    text = "\n".join(msgs)
+    i = {k: text.find(k) for k in ("Préparation", "Création", "Instance lente : nouvel essai 2/4 dans 7 s", "Envoi de", "Finalisation")}
+    assert all(v >= 0 for v in i.values()) and list(i.values()) == sorted(i.values()), msgs
+    assert "tok" not in text
+
+
+def test_cancel_during_wait_keeps_publication_resumable(project, fake, monkeypatch):
+    client, pid, seqs = project
+    connect(client, fake)
+    real = panoramax._pause
+
+    def cancelling(s, ctx=None, msg=None):
+        if ctx is not None and msg and "Instance lente" in msg:
+            ctx.cancel_event.set()
+        return real(s, ctx, msg)
+
+    monkeypatch.setattr(panoramax, "_pause", cancelling)
+    fake.faults = [["POST", "/files", httpx.Response(503, json={})]]
+    client.post(f"/api/projects/{pid}/publish", json={"sequence_ids": [seqs[0]["id"]]})
+    wait_jobs(client, pid)
+    job = next(j for j in client.get(f"/api/projects/{pid}").json()["jobs"] if j["kind"] == "publish")
+    assert job["state"] == "cancelled"
+    with db.open_project(pid) as conn:
+        assert conn.execute("SELECT state FROM publication").fetchone()[0] == "uploading"
+    monkeypatch.setattr(panoramax, "_pause", real)
+    publish_ok(client, pid, seqs, fake)
