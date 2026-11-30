@@ -436,13 +436,13 @@ photos ; 0 le retire. Ce réglage ne dépend pas des séquences, qui ne sont qu'
 ### Caméra sur casque
 
 Le centre de l'image suit la tête, pas le sens de déplacement. Dans la visionneuse, tourner la vue vers l'avant
-(la route ou le chemin devant soi), puis *🧭 L'avant est ici* (sur la photo, ou sur toute la plage
-sélectionnée). L'angle de la tête est enregistré comme orientation de la photo ; le cap reste le sens de déplacement, et la photo s'ouvre face à la route (dans
+(la route ou le chemin devant soi), puis *🧭 L'avant est ici* (s'applique à la seule photo affichée, même si une plage est
+sélectionnée ; pour une plage : *Tourner de N°* ou *Remettre à 0°*). L'angle de la tête est enregistré comme orientation de la photo ; le cap reste le sens de déplacement, et la photo s'ouvre face à la route (dans
 l'application comme sur Panoramax).
 
 ### Caméra mal orientée sur le casque, ou à l'envers
 
-Champ d'angle et bouton **↻ Corriger le montage** :
+Champ d'angle et bouton **↻ Tourner de N°** (grisé à 0° : l'angle s'ajoute, 0 ne change rien) :
 - sur toutes les photos de la sortie (onglet *Positions et sens*, *Sens de déplacement et orientation* › *Toute la sortie*, *Montage de la caméra*) ;
 - sur une série de photos sélectionnée : clic droit *Orientation de la caméra…*, ou outils de la plage de l'onglet *Positions et sens*.
 
@@ -451,6 +451,9 @@ Comme le décalage du cap, l'orientation ne dépend pas des séquences.
 L'angle est **ajouté** à l'orientation de chaque photo : les angles de tête déjà fixés sont gardés. 180 = caméra
 montée à l'envers. L'angle opposé revient en arrière, `Ctrl+Z` aussi. Vérifier le sens dans la visionneuse après
 correction. Le fichier JPEG n'est jamais tourné : seule la balise d'orientation change.
+
+Pour **revenir à l'orientation d'origine (0°)**, bouton **Remettre à 0°** à côté (plage, *Toute la sortie*), ou clic droit
+*Remettre l'orientation à 0°…* sur une plage ou une séquence ; ✕ sur la photo seule. Une confirmation est demandée, `Ctrl+Z` annule.
 
 ### Points à vérifier avant de publier
 
@@ -599,7 +602,7 @@ Un projet à part, sans photo sur le disque : les photos restent sur Panoramax e
    photos comme Panoramax : orientation (lacet) et redressement de l'horizon (tangage, roulis) compris.
 2. Corriger avec les outils habituels : positions (glisser, report →, synchro, recalage OSM, photos sans
    position), caps (le cap de départ est celui de Panoramax, marqué *Panoramax* ; *Revenir au cap calculé* le
-   recalcule depuis la trace), orientation (*L'avant est ici*, *Corriger le montage*), exclusion (`X`).
+   recalcule depuis la trace), orientation (*L'avant est ici*, *Tourner de N°*), exclusion (`X`).
 3. Onglet **Envoi** (pas d'onglet *Export*) : pour chaque séquence, *Comparer avec Panoramax*, *Envoyer les
    corrections* (seules les photos modifiées), *Remettre les valeurs d'avant*. Les photos exclues peuvent être
    supprimées de Panoramax (sur demande).

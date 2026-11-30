@@ -1,4 +1,4 @@
-import { expect, newProject, openProject, photoNumber, pickOnTimeline, tab, test } from './helpers'
+import { expect, newProject, openProject, photoNumber, pickOnTimeline, rows, tab, test } from './helpers'
 
 test('ouvrir un projet, barre d\'étapes, navigation au clavier et par la timeline', async ({ page, request }) => {
   await newProject(request, 'Navigation')
@@ -168,7 +168,7 @@ test('Lot 3 : un seul endroit « Sens de déplacement et orientation » (toute l
   await expect(ride).not.toHaveAttribute('open', '')
   await ride.locator('summary').click()
   await ride.getByLabel('Angle de rotation (°)').fill('180')
-  await ride.getByRole('button', { name: /Corriger le montage/ }).click()
+  await ride.getByRole('button', { name: /Tourner de 180°/ }).click()
   // current photo below, same section
   await pickOnTimeline(page, 0.3)
   await expect(travel.locator('h4', { hasText: 'Cette photo : sens de déplacement' })).toBeVisible()
@@ -176,10 +176,10 @@ test('Lot 3 : un seul endroit « Sens de déplacement et orientation » (toute l
   await expect(travel).toContainText("caméra à l'envers")
   // no longer in the Bilan nor in Séquences
   await tab(page, 'Import').click()
-  await expect(page.locator('.tab-body')).not.toContainText('Corriger le montage')
+  await expect(page.locator('.tab-body')).not.toContainText('Tourner de')
   await expect(page.getByRole('combobox', { name: 'Source du cap' })).toHaveCount(0)
   await tab(page, 'Séquences').click()
-  await expect(page.locator('.tab-body')).not.toContainText('Corriger le montage')
+  await expect(page.locator('.tab-body')).not.toContainText('Tourner de')
 })
 
 test('Lot 4 : les onglets sont les étapes ; listes « À corriger » dans l’onglet ; touches 1…7', async ({ page, request }) => {
@@ -232,4 +232,51 @@ test('Positions et sens = onglet de la photo courante ; cliquer une photo ne cha
   await expect(page.locator('details[data-section="travel"]')).toHaveCount(0)
   await tab(page, 'Positions et sens').click()
   await expect.poll(() => photoNumber(page)).toBeGreaterThan(0)
+})
+
+test('Orientation : « Tourner » désactivé à 0, remise à 0° et « L’avant est ici » sur la seule photo', async ({ page, request }) => {
+  const pid = await newProject(request, 'Orientation')
+  const yawOf = async (i: number) => {
+    const rs = await rows(request, pid)
+    return (await (await request.get(`/api/projects/${pid}/photos/${rs[i].id}`)).json()).yaw_offset as number | null
+  }
+  const mid = Math.floor((await rows(request, pid)).length * 0.3) // inside the range selected below
+  await request.post(`/api/projects/${pid}/headings/yaw`, { data: { all: true, yaw: -41.6 } })
+  expect(await yawOf(mid)).toBe(-41.6)
+  await openProject(page, 'Orientation')
+  await tab(page, 'Positions et sens').click()
+  // a range of photos: click then shift+click on the timeline
+  const cv = page.locator('canvas.timeline')
+  const w = (await cv.boundingBox())!.width
+  await cv.click({ position: { x: w * 0.2, y: 30 } })
+  await cv.click({ position: { x: w * 0.4, y: 30 }, modifiers: ['Shift'] })
+  const range = page.locator('section').filter({ hasText: /Plage \d+ → \d+/ }).last()
+  // 0° adds nothing: the rotate button is disabled and says so
+  const angle = range.getByLabel('Angle de rotation (°)')
+  await angle.fill('0')
+  await expect(range.getByRole('button', { name: /↻ Tourner/ })).toBeDisabled()
+  await angle.fill('10')
+  await expect(range.getByRole('button', { name: 'Tourner de 10°' })).toBeEnabled()
+  // reset to 0 on the range: confirmation first, nothing written when cancelled
+  await range.getByRole('button', { name: 'Remettre à 0°' }).click()
+  const dlg = page.getByRole('alertdialog', { name: /Remettre l'orientation à 0°/ })
+  await expect(dlg).toContainText('Ctrl+Z')
+  await dlg.getByRole('button', { name: 'Annuler' }).click()
+  expect(await yawOf(mid)).toBe(-41.6)
+  await range.getByRole('button', { name: 'Remettre à 0°' }).click()
+  await dlg.getByRole('button', { name: 'Remettre à 0°' }).click()
+  await expect.poll(() => yawOf(mid)).toBeNull()
+  const rs = await rows(request, pid)
+  // photos outside the range keep their value
+  expect(await yawOf(rs.length - 1)).toBe(-41.6)
+  // Ctrl+Z restores
+  await page.keyboard.press('Control+z')
+  await expect.poll(() => yawOf(mid)).toBe(-41.6)
+  // "Front is here" only touches the photo shown, even with a range selected
+  const req = page.waitForRequest((r) => r.url().endsWith('/headings/yaw') && r.method() === 'POST')
+  await page.getByRole('button', { name: "L'avant est ici" }).click()
+  const body = (await req).postDataJSON()
+  expect(body.photo_ids).toHaveLength(1)
+  expect(body.start_idx).toBeUndefined()
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
 })

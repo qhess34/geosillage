@@ -413,13 +413,13 @@ heading for all) and *Computed headings*. Manual headings are never overwritten;
 ### Camera on a helmet
 
 The image centre follows the head, not the direction of travel. In the viewer, turn the view to the front (the
-road or path ahead), then *🧭 Front is here* (on the photo, or on the whole selected range). The head
+road or path ahead), then *🧭 Front is here* (applies to the photo shown only, even with a range selected; for a range use *Rotate by N°* or *Reset to 0°*). The head
 angle is saved as the orientation of the photo; the heading stays the direction of travel, and the photo opens facing
 the road (in the application as on Panoramax).
 
 ### Camera badly aligned on the helmet, or upside down
 
-Angle field and **↻ Fix the mounting** button:
+Angle field and **↻ Rotate by N°** button (disabled at 0°: the angle is added, 0 changes nothing):
 - on all the photos of the ride (*Positions and direction* tab, *Direction of travel and orientation* › *Whole ride*, *Camera mount*);
 - on a selected series of photos: right-click *Camera orientation of these N photos…*, or the range tools of the *Positions and direction* tab.
 
@@ -428,6 +428,9 @@ Like the heading offset, the orientation does not depend on sequences.
 The angle is **added** to the orientation of each photo: head angles already set are kept. 180 = camera mounted
 upside down. The opposite angle goes back, as does `Ctrl+Z`. Check the direction in the viewer after correcting. The
 JPEG file is never rotated: only the orientation tag changes.
+
+To **go back to the original orientation (0°)**, use the **Reset to 0°** button next to it (range, *Whole ride*), or
+right-click *Reset the orientation to 0°…* on a range or a sequence; ✕ on a single photo. A confirmation is asked, `Ctrl+Z` undoes.
 
 ### Points to check before publishing
 
@@ -573,7 +576,7 @@ A separate project, without photos on the disk: the photos stay on Panoramax and
    and horizon levelling (pitch, roll) included.
 2. Correct with the usual tools: positions (drag, carry →, sync, OSM snapping, photos without position), headings
    (the starting heading is Panoramax's, marked *Panoramax*; *Back to the computed heading* recomputes it from the
-   track), orientation (*Front is here*, *Fix the mounting*), exclusion (`X`).
+   track), orientation (*Front is here*, *Rotate by N°*), exclusion (`X`).
 3. **Upload** tab (no *Export* tab): for each sequence, *Compare with Panoramax*, *Send the corrections* (only the
    modified photos), *Put back the previous values*. Excluded photos can be deleted from Panoramax (on request).
 

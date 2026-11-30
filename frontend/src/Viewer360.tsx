@@ -17,7 +17,6 @@ interface Props {
   roll?: number | null
   onFixYaw?: (yaw: number) => void // "the direction of travel is where I am looking now"
   onResetYaw?: () => void
-  fixLabel?: string
   // view direction relative to the front (degrees, right > 0): lets the map arrow turn with the view
   onView?: (yawDeg: number) => void
   flat?: boolean // flat (non 360°) picture: plain image viewer, no sphere, no toggle
@@ -51,7 +50,7 @@ function savedMode(): '360' | 'flat' {
 // 360° viewer (equirectangular). The thumbnail is shown first, then the full-resolution photo. The view
 // direction is kept from one photo to the next, so stepping through a ride keeps looking the same way.
 // Keyboard handling stays with the application (arrows = previous / next photo).
-function Sphere({ thumbUrl, imageUrl, height, yaw, pitch, roll, onFixYaw, onResetYaw, fixLabel, onView }: Props) {
+function Sphere({ thumbUrl, imageUrl, height, yaw, pitch, roll, onFixYaw, onResetYaw, onView }: Props) {
   const lang = useLang()
   const onViewRef = useRef(onView)
   onViewRef.current = onView
@@ -155,8 +154,12 @@ function Sphere({ thumbUrl, imageUrl, height, yaw, pitch, roll, onFixYaw, onRese
       </button>
       {onFixYaw && (
         <div className="viewer360-fix">
-          <button className="small primary" onClick={fix} title={t('v360.fixTitle')}>
-            🧭 {fixLabel ?? t('v360.fix')}
+          <button className="small primary" onClick={(e) => {
+              e.currentTarget.blur() // keyboard shortcuts (Space, arrows) must not re-trigger it on another photo
+              fix()
+            }}
+            title={t('v360.fixTitle')}>
+            🧭 {t('v360.fix')}
           </button>
           {yaw != null && yaw !== 0 && onResetYaw && (
             <button className="small" onClick={onResetYaw} title={t('v360.resetTitle')}>
