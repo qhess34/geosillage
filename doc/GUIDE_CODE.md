@@ -246,8 +246,8 @@ la vue est dans le repère corrigé ; si l'on regarde la route à l'angle `y`, l
 ce cap à la direction vers la photo précédente). `POST …/headings/yaw` : `yaw` (valeur fixée) ou `add` (ajoutée à
 chaque photo : caméra à l'envers = 180°), sur des photos, une plage, une séquence (`sequence_id`) ou tout le projet
 (`all`). Interface : `YawRotate.tsx` (correction du montage de la caméra sur le casque : angle libre,
-`localStorage['pss-yaw-angle']`, « ↻ Corriger le montage » = `add`, jamais `yaw` qui effacerait les angles de tête)
-pour tout le projet (*Toute la sortie*) et la plage de l'onglet Positions et sens.
+`localStorage['pss-yaw-angle']`, « ↻ Tourner de N° » = `add` (grisé à 0), jamais `yaw` qui effacerait les angles de tête ; « Remettre à 0° » = `yaw: null`, avec `ConfirmYaw` ; « L'avant est ici » = la seule photo affichée, même avec une plage)
+pour tout le projet (*Toute la sortie*) et la plage (le bouton « L'avant est ici » est défocalisé après clic : Espace/Entrée ne le redéclenchent pas) de l'onglet Positions et sens.
 
 **Photos plates** (`photo.is_360 = 0`) : `yaw_offset` = direction de la caméra par rapport au sens de déplacement.
 `headings.written` donne le `GPSImgDirection` écrit : cap + lacet si la source est `track` (ou photo sans boussole), cap seul en `device`

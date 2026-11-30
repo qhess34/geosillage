@@ -2,7 +2,7 @@ import { api, UndoState } from './api'
 import { Confirm, ValueDialog } from './Dialogs'
 import { t, useLang } from './i18n'
 import { shortcutList } from './shortcuts'
-import { ValueDlg } from './contextMenuItems'
+import { ValueDlg, YawTarget } from './contextMenuItems'
 
 // Small windows of the project screen: help, confirmations of bulk actions, value of a series of photos
 
@@ -47,6 +47,39 @@ export function ConfirmExclude({ range, n, onCancel, onConfirm }: { range: [numb
   return (
     <Confirm title={t('dlg.excludeTitle', { n })} confirmLabel={t('dlg.excludeConfirm', { n })} danger onCancel={onCancel} onConfirm={onConfirm}>
       <p>{t('dlg.excludeBody', { a: range[0] + 1, b: range[1] + 1 })}</p>
+    </Confirm>
+  )
+}
+
+// Orientation reset to 0 on several photos: confirmation, then Ctrl+Z undoes
+export function ConfirmYaw({
+  projectId,
+  target,
+  what,
+  onDone,
+  onError,
+  onCancel,
+}: {
+  projectId: string
+  target: YawTarget
+  what: string // translated: "the photos of the range", "the sequence « X »"…
+  onDone: (u: UndoState) => void
+  onError: (m: string) => void
+  onCancel: () => void
+}) {
+  useLang()
+  return (
+    <Confirm
+      title={t('dlg.yawResetTitle')}
+      confirmLabel={t('dlg.yawResetConfirm')}
+      danger
+      onCancel={onCancel}
+      onConfirm={() => {
+        onCancel()
+        api.setYaw(projectId, target, null).then((r) => onDone(r.undo), (e) => onError(e.message))
+      }}
+    >
+      <p>{t('dlg.yawResetBody', { what })}</p>
     </Confirm>
   )
 }

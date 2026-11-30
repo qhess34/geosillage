@@ -28,8 +28,8 @@ import PhotoTab, { SeqButtons, TravelSection } from './PhotoTab'
 import RideSettings from './RideSettings'
 import SummaryTab from './SummaryTab'
 import JobBar from './JobBar'
-import { ConfirmExclude, ConfirmInterpolate, HelpDialog, RangeValueDialog } from './ProjectDialogs'
-import { contextMenuItems, MenuContext, SnapOpen, ValueDlg } from './contextMenuItems'
+import { ConfirmExclude, ConfirmInterpolate, ConfirmYaw, HelpDialog, RangeValueDialog } from './ProjectDialogs'
+import { contextMenuItems, MenuContext, SnapOpen, ValueDlg, YawReset } from './contextMenuItems'
 import { useShortcuts } from './shortcuts'
 import { useIssues } from './useIssues'
 import { t, useLang } from './i18n'
@@ -137,6 +137,7 @@ export default function ProjectView({ projectId, onBack }: { projectId: string; 
   const [showSettings, setShowSettings] = useState(false)
   // heading offset / orientation of a series of photos (context menu)
   const [valueDlg, setValueDlg] = useState<ValueDlg | null>(null)
+  const [yawReset, setYawReset] = useState<YawReset | null>(null)
   const [stopCompare, setStopCompare] = useState<[number, number] | null>(null) // photos of a stop side by side
   const [editMode, setEditMode] = useState(false)
   const [track, setTrack] = useState<Track | null>(null)
@@ -466,7 +467,7 @@ export default function ProjectView({ projectId, onBack }: { projectId: string; 
     editMode,
     carryPos,
     checkPoints,
-    blocked: !!(showImport || confirmExclude || addingBasemap || stopCompare || valueDlg || confirmInterp || showSettings || gpxSnap),
+    blocked: !!(showImport || confirmExclude || addingBasemap || stopCompare || valueDlg || yawReset || confirmInterp || showSettings || gpxSnap),
     showHelp,
     setShowHelp,
     setEditMode,
@@ -509,6 +510,7 @@ export default function ProjectView({ projectId, onBack }: { projectId: string; 
       openSnap: setSnapOpen,
       openGpxSnap,
       openValueDlg: setValueDlg,
+      confirmYawReset: setYawReset,
       applyState,
       clearSelection: () => {
         setRange(null)
@@ -1000,6 +1002,16 @@ export default function ProjectView({ projectId, onBack }: { projectId: string; 
           }}
           onError={fail}
           onClose={() => setShowSettings(false)}
+        />
+      )}
+      {yawReset && (
+        <ConfirmYaw
+          projectId={projectId}
+          target={yawReset.target}
+          what={yawReset.what}
+          onDone={afterHeadingChange}
+          onError={fail}
+          onCancel={() => setYawReset(null)}
         />
       )}
       {valueDlg && (
