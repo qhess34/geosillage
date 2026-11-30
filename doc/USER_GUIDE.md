@@ -540,7 +540,8 @@ unpublished sequences** for all at once.
 Each sequence is sent from the folder of its last export, as **one single Panoramax sequence** (neither split nor
 deduplicated). A sequence changed since its export is re-exported first. Progress is shown at the bottom of the
 screen; after the upload, Panoramax processes the photos (blurring): the publication is finished when the sequence is
-ready. An interrupted upload (network cut…) resumes where it stopped when you restart the publication.
+ready. Brief outages (timeout, overloaded instance) are retried automatically; if files remain unsent, restarting the
+publication resumes where it stopped, without sending the received files again.
 
 Afterwards, *Sequences*, *Export* and *Upload* tabs: *published on Panoramax* badge and *View* link (opens the first
 photo on the instance website); *changed since publication* if the sequence has changed since (corrections to send:

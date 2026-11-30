@@ -14,6 +14,7 @@ import os
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from pathlib import Path
 
 import httpx
@@ -24,6 +25,12 @@ USER_AGENT = "GeoSillage/1.0 (+https://github.com/qhess34/geosillage)"
 DEFAULT_INSTANCE = "https://panoramax.openstreetmap.fr"
 PARALLEL_UPLOADS = 3
 WAIT_READY_S = 30 * 60
+ATTEMPTS = 4  # requests of a publication (upload set, resume, complete)
+FILE_ATTEMPTS = 5  # each file, plus one more pass over the failed files
+UPLOAD_TIMEOUT = httpx.Timeout(300, connect=20)  # a ~6 MB JPEG on a slow uplink, then server-side checks
+RETRY_STATUS = (429, 502, 503, 504)
+# Errors after which the server may have handled the request (unlike a refused connection)
+AMBIGUOUS = (httpx.ReadTimeout, httpx.WriteTimeout, httpx.ReadError, httpx.WriteError, httpx.RemoteProtocolError)
 TRANSPORT = None  # httpx transport, replaced in tests by a fake server
 _lock = threading.Lock()
 
@@ -123,6 +130,43 @@ def _error(r: httpx.Response, what: str) -> PanoramaxError:
     except ValueError:
         msg = r.text[:200]
     return PanoramaxError(f"{what} : erreur {r.status_code} de l'instance ({msg})")
+
+
+def _pause(s: float) -> None:
+    time.sleep(s if TRANSPORT is None else 0)
+
+
+def _delay(attempt: int, r: httpx.Response | None = None) -> float:
+    """Growing wait before a new attempt; honours Retry-After (seconds) up to 2 minutes."""
+    if r is not None:
+        try:
+            return min(max(float(r.headers.get("retry-after", "")), 0), 120)
+        except ValueError:
+            pass
+    return min(2 * 2**attempt, 30)
+
+
+def _net_error(e: httpx.HTTPError) -> str:
+    # Exception text only (never the request headers, which hold the token)
+    return f"{type(e).__name__} : {str(e)[:150]}"
+
+
+def _request(make, what: str, attempts: int = ATTEMPTS) -> httpx.Response:
+    """Runs `make()` (one HTTP request) again after a transient network error or 429/502/503/504.
+    Only for idempotent requests: the caller handles a request the server may have received twice."""
+    for attempt in range(attempts):
+        last = attempt == attempts - 1
+        try:
+            r = make()
+        except httpx.TransportError as e:
+            if last:
+                raise PanoramaxError(f"{what} : instance injoignable ({_net_error(e)}) ; relancez la publication : elle reprendra où elle s'est arrêtée") from None
+            _pause(_delay(attempt))
+            continue
+        if r.status_code not in RETRY_STATUS or last:
+            return r
+        _pause(_delay(attempt, r))
+    raise AssertionError("unreachable")
 
 
 def login() -> dict:
@@ -254,6 +298,60 @@ def publish(ctx, pid: str, sequence_ids: list[int], visibility: str = "anyone", 
             _publish_one(ctx, pid, c, inst, sid, name, items, visibility, semantics or [], f"({n}/{len(sequence_ids)}) ")
 
 
+def _find_upload_set(c: httpx.Client, title: str, since: float) -> str | None | bool:
+    """Upload set created by a request whose answer was lost: same title, not completed, recent.
+    Returns its id, None if there is none, False if the instance could not tell."""
+    try:
+        r = c.get("/api/users/me/upload_sets")
+    except httpx.TransportError:
+        return False
+    if r.status_code != 200:
+        return False
+    found = []
+    for us in r.json().get("upload_sets", []):
+        try:
+            created = datetime.fromisoformat(str(us.get("created_at")).replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            continue
+        if us.get("title") == title and not us.get("completed") and created >= since - 600:
+            found.append((created, us["id"]))
+    return max(found)[1] if found else None
+
+
+def _create_upload_set(c: httpx.Client, body: dict, name: str) -> str:
+    """Creates the upload set, never twice: after an answer lost on the way back, looks for it before asking again."""
+    what = f"Création de l'envoi de « {name} »"
+    t0, check = time.time(), False
+    for attempt in range(ATTEMPTS):
+        last = attempt == ATTEMPTS - 1
+        if check:
+            found = _find_upload_set(c, body["title"], t0)
+            if found:
+                return found
+            if found is False:  # unknown: never risk a second upload set
+                if last:
+                    raise PanoramaxError(f"{what} : instance injoignable ; relancez la publication")
+                _pause(_delay(attempt))
+                continue
+            check = False
+        try:
+            r = c.post("/api/upload_sets", json=body)
+        except httpx.TransportError as e:
+            if last:
+                raise PanoramaxError(f"{what} : instance injoignable ({_net_error(e)}) ; relancez la publication") from None
+            check = isinstance(e, AMBIGUOUS)
+            _pause(_delay(attempt))
+            continue
+        if r.status_code in RETRY_STATUS and not last:
+            check = r.status_code in (502, 504)  # a gateway may have passed the request on
+            _pause(_delay(attempt, r))
+            continue
+        if r.status_code >= 400:
+            raise _error(r, what)
+        return r.json()["id"]
+    raise PanoramaxError(f"{what} : instance injoignable ; relancez la publication")
+
+
 def _publish_one(ctx, pid, c: httpx.Client, inst, sid, name, items, visibility, semantics, prefix) -> None:
     # Resume an interrupted publication of the same sequence on the same instance
     with db.open_project(pid) as conn:
@@ -263,11 +361,13 @@ def _publish_one(ctx, pid, c: httpx.Client, inst, sid, name, items, visibility, 
     sent: dict[str, str | None] = {}
     if prev:
         us_id, pub_id = prev["upload_set_id"], prev["id"]
-        r = c.get(f"/api/upload_sets/{us_id}/files")
+        r = _request(lambda: c.get(f"/api/upload_sets/{us_id}/files"), f"Reprise de l'envoi de « {name} »")
         if r.status_code == 200:
             sent = {f["file_name"]: f.get("picture_id") for f in r.json().get("files", [])}
-        else:
+        elif r.status_code == 404:  # upload set gone from the instance: start a new one
             prev = None
+        else:
+            raise _error(r, f"Reprise de l'envoi de « {name} »")
     if not prev:
         body = {
             "title": name,
@@ -279,10 +379,7 @@ def _publish_one(ctx, pid, c: httpx.Client, inst, sid, name, items, visibility, 
         }
         if semantics:  # copied by Panoramax onto the sequence
             body["semantics"] = semantics
-        r = c.post("/api/upload_sets", json=body)
-        if r.status_code >= 400:
-            raise _error(r, f"Création de l'envoi de « {name} »")
-        us_id = r.json()["id"]
+        us_id = _create_upload_set(c, body, name)
         with db.open_project(pid) as conn:
             pub_id = conn.execute(
                 "INSERT INTO publication(sequence_id, instance, upload_set_id, ts, photo_count, state) VALUES(?, ?, ?, ?, ?, 'uploading')",
@@ -292,7 +389,7 @@ def _publish_one(ctx, pid, c: httpx.Client, inst, sid, name, items, visibility, 
     todo = [it for it in items if os.path.basename(it["file"]) not in sent]
     done = len(items) - len(todo)
     errors: list[str] = []
-    lock = threading.Lock()
+    lock = threading.Lock()  # progress counter
 
     def record(it, picture_id):
         with db.open_project(pid) as conn:
@@ -305,41 +402,45 @@ def _publish_one(ctx, pid, c: httpx.Client, inst, sid, name, items, visibility, 
         if os.path.basename(it["file"]) in sent:
             record(it, sent[os.path.basename(it["file"])])
 
-    def send(it):
+    def send(it) -> str | None:
+        """Sends one file; returns an error message, or None. A file received despite a lost answer gets 409."""
         nonlocal done
         ctx.check()
         fn = os.path.basename(it["file"])
-        for attempt in range(3):
-            try:
-                with open(it["file"], "rb") as fh:
-                    r = c.post(f"/api/upload_sets/{us_id}/files", files={"file": (fn, fh, "image/jpeg")})
-                break
-            except httpx.HTTPError as e:
-                if attempt == 2:
-                    with lock:
-                        errors.append(f"{fn} : {e}")
-                    return
-                time.sleep(2 * (attempt + 1))
+
+        def post():
+            with open(it["file"], "rb") as fh:
+                return c.post(f"/api/upload_sets/{us_id}/files", files={"file": (fn, fh, "image/jpeg")}, timeout=UPLOAD_TIMEOUT)
+
+        try:
+            r = _request(post, "envoi", FILE_ATTEMPTS)
+        except PanoramaxError:
+            return f"{fn} : instance injoignable"
         if r.status_code in (200, 201, 202):
             record(it, r.json().get("picture_id"))
         elif r.status_code == 409 and (r.json().get("existing_item") or {}).get("id"):
             record(it, r.json()["existing_item"]["id"])  # already in this upload set (resumed upload)
         else:
-            with lock:
-                errors.append(f"{fn} : {_error(r, 'envoi')}")
-            return
+            return f"{fn} : {_error(r, 'envoi')}"
         with lock:
             done += 1
             ctx.progress(done, len(items), f"{prefix}Envoi de « {name} » sur Panoramax")
+        return None
 
     with ThreadPoolExecutor(PARALLEL_UPLOADS) as pool:
-        list(pool.map(send, todo))
+        failed = [it for it, e in zip(todo, pool.map(send, todo)) if e]
+    if failed:  # one more pass over the failed files, once the others are sent
+        _pause(10)
+        errors = [e for e in map(send, failed) if e]
     if errors:
         with db.open_project(pid) as conn:
             conn.execute("UPDATE publication SET message=? WHERE id=?", (f"{len(errors)} fichier(s) non envoyé(s) ; relancez la publication", pub_id))
-        raise PanoramaxError(f"« {name} » : {len(errors)} fichier(s) non envoyé(s) (relancez : l'envoi reprendra) — {errors[0]}")
+        raise PanoramaxError(
+            f"« {name} » : {len(errors)} fichier(s) non envoyé(s) après plusieurs essais ; relancez la publication : "
+            f"l'envoi reprendra où il s'est arrêté, sans renvoyer les fichiers déjà reçus — {errors[0]}"
+        )
 
-    r = c.post(f"/api/upload_sets/{us_id}/complete")
+    r = _request(lambda: c.post(f"/api/upload_sets/{us_id}/complete"), f"Finalisation de « {name} »")
     if r.status_code >= 400 and r.status_code != 409:
         raise _error(r, f"Finalisation de « {name} »")
     with db.open_project(pid) as conn:
@@ -350,8 +451,11 @@ def _publish_one(ctx, pid, c: httpx.Client, inst, sid, name, items, visibility, 
     us = {}
     while time.time() < deadline:
         ctx.check()
-        r = c.get(f"/api/upload_sets/{us_id}")
-        if r.status_code == 200:
+        try:  # transient errors are tolerated until the deadline
+            r = c.get(f"/api/upload_sets/{us_id}")
+        except httpx.TransportError:
+            r = None
+        if r is not None and r.status_code == 200:
             us = r.json()
             if _ready(us):
                 break

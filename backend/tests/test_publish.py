@@ -2,6 +2,7 @@ import json
 import os
 import stat
 import uuid
+from datetime import datetime, timezone
 
 import httpx
 import pytest
@@ -21,8 +22,21 @@ class FakePanoramax:
         self.files = {}  # upload set id -> {file name: picture id}
         self.fail_after = None  # simulate a network drop after N files
         self.posted = 0
+        self.faults = []  # [method, path suffix, "before" | "after" (lost answer) | Response], used once each
+        self.created_at = {}
 
     def __call__(self, req: httpx.Request) -> httpx.Response:
+        for f in self.faults:
+            if req.method == f[0] and req.url.path.endswith(f[1]):
+                self.faults.remove(f)
+                if isinstance(f[2], httpx.Response):
+                    return f[2]
+                if f[2] == "after":
+                    self.handle(req)
+                raise httpx.ReadTimeout("The read operation timed out", request=req)
+        return self.handle(req)
+
+    def handle(self, req: httpx.Request) -> httpx.Response:
         p, m = req.url.path, req.method
         authed = req.headers.get("authorization") == "Bearer tok"
         if p == "/api/auth/tokens/generate" and m == "POST":
@@ -31,8 +45,12 @@ class FakePanoramax:
             return httpx.Response(200, json={"name": "Quentin"}) if authed and self.claimed else httpx.Response(401, json={"message": "unclaimed"})
         if not authed:
             return httpx.Response(401, json={"message": "auth"})
+        if p == "/api/users/me/upload_sets":
+            return httpx.Response(200, json={"upload_sets": [
+                {"id": k, "title": v["body"]["title"], "completed": v["completed"], "created_at": self.created_at[k]} for k, v in self.upload_sets.items()]})
         if p == "/api/upload_sets" and m == "POST":
             us = str(uuid.uuid4())
+            self.created_at[us] = datetime.now(timezone.utc).isoformat()
             self.upload_sets[us] = {"body": json.loads(req.content), "completed": False}
             self.files[us] = {}
             return httpx.Response(200, json={"id": us})
@@ -143,8 +161,9 @@ def test_interrupted_upload_resumes_in_the_same_upload_set(project, fake):
     client.post(f"/api/projects/{pid}/publish", json={"sequence_ids": [seqs[0]["id"]]})
     wait_jobs(client, pid)
     job = next(j for j in client.get(f"/api/projects/{pid}").json()["jobs"] if j["kind"] == "publish")
-    assert job["state"] == "error" and "relancez" in job["message"]
+    assert job["state"] == "error" and "reprendra où il s'est arrêté" in job["message"] and "tok" not in job["message"]
     fake.fail_after = None
+    fake.faults = [["GET", "/files", "before"]]  # transient error while resuming: same upload set kept
     client.post(f"/api/projects/{pid}/publish", json={"sequence_ids": [seqs[0]["id"]]})
     wait_jobs(client, pid)
     assert len(fake.upload_sets) == 1  # same upload set, resumed
@@ -441,3 +460,72 @@ def test_panoramax_flat_project_sends_heading_only(account):
         client.post(f"{base}/revert")
         wait_jobs(client, pid)
         assert all(b == {"heading": 90} for _, b in account.patches[6:])
+
+
+def publish_ok(client, pid, seqs, fake):
+    client.post(f"/api/projects/{pid}/publish", json={"sequence_ids": [seqs[0]["id"]]})
+    wait_jobs(client, pid)
+    job = next(j for j in client.get(f"/api/projects/{pid}").json()["jobs"] if j["kind"] == "publish")
+    assert job["state"] == "done", job
+    (us,) = fake.upload_sets  # never two upload sets
+    n = client.get(f"/api/projects/{pid}/exports").json()[0]["photo_count"]
+    assert len(fake.files[us]) == n and fake.upload_sets[us]["completed"]
+    with db.open_project(pid) as conn:
+        assert conn.execute("SELECT state FROM publication").fetchone()[0] == "ready"
+        assert conn.execute("SELECT COUNT(*) FROM published_photo WHERE picture_id IS NOT NULL").fetchone()[0] == n
+
+
+def test_publish_retries_transient_errors(project, fake, monkeypatch):
+    client, pid, seqs = project
+    connect(client, fake)
+    pauses = []
+    monkeypatch.setattr(panoramax, "_pause", pauses.append)
+    fake.faults = [
+        ["POST", "/api/upload_sets", httpx.Response(503, headers={"Retry-After": "7"}, json={})],
+        ["POST", "/files", "after"],  # file received, answer lost: the new attempt gets 409
+        ["POST", "/files", "before"],
+        ["POST", "/files", httpx.Response(502, json={})],
+        ["POST", "/complete", "before"],
+    ]
+    publish_ok(client, pid, seqs, fake)
+    assert pauses[0] == 7 and not fake.faults
+
+
+def test_publish_tolerates_errors_while_waiting(project, fake, monkeypatch):
+    client, pid, seqs = project
+    connect(client, fake)
+    monkeypatch.setattr(panoramax, "_pause", lambda s: None)
+    real = fake.handle
+    calls = {"n": 0}
+
+    def flaky(req):
+        if req.method == "GET" and req.url.path.count("/") == 3 and req.url.path.startswith("/api/upload_sets/"):
+            calls["n"] += 1
+            if calls["n"] <= 3:
+                raise httpx.ReadTimeout("The read operation timed out", request=req)
+        return real(req)
+
+    fake.handle = flaky
+    publish_ok(client, pid, seqs, fake)
+    assert calls["n"] > 3
+
+
+def test_lost_creation_answer_reuses_the_upload_set(project, fake, monkeypatch):
+    client, pid, seqs = project
+    connect(client, fake)
+    monkeypatch.setattr(panoramax, "_pause", lambda s: None)
+    fake.faults = [["POST", "/api/upload_sets", "after"], ["GET", "/me/upload_sets", "before"]]
+    publish_ok(client, pid, seqs, fake)
+
+
+def test_publish_gives_up_on_a_lasting_timeout(project, fake, monkeypatch):
+    client, pid, seqs = project
+    connect(client, fake)
+    monkeypatch.setattr(panoramax, "_pause", lambda s: None)
+    fake.faults = [["POST", "/complete", "before"] for _ in range(panoramax.ATTEMPTS)]
+    client.post(f"/api/projects/{pid}/publish", json={"sequence_ids": [seqs[0]["id"]]})
+    wait_jobs(client, pid)
+    job = next(j for j in client.get(f"/api/projects/{pid}").json()["jobs"] if j["kind"] == "publish")
+    assert job["state"] == "error" and "ReadTimeout" in job["message"] and "reprendra" in job["message"]
+    assert "tok" not in job["message"]
+    publish_ok(client, pid, seqs, fake)  # started again: completes the same upload set
