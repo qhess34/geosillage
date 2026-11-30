@@ -88,6 +88,12 @@ dans `op_log` (200 opérations gardées). Une nouvelle modification efface la pi
 dérivés : ils sont recalculés après annuler/rétablir. **Toute nouvelle colonne éditable doit être ajoutée à
 `PHOTO_COLS`.**
 
+Historique : `GET /history` renvoie `{ops, max_ops}` (`undo.history` : id, heure, libellé, `undone`, résumé calculé par
+`undo.summarize` : photos, colonnes en clair via `COL_LABELS`, séquences créées/supprimées). `POST /history/revert {op_id}`
+(`undo.revert_to`) annule les opérations plus récentes ou, si l'entrée est annulée, rétablit jusqu'à elle, en une seule
+transaction (`_undo_one` / `_redo_one`, sans transaction propre) ; 404 si l'id est inconnu ; rien n'est retiré du journal.
+Interface : `HistoryDialog.tsx`.
+
 ## Cap
 
 `headings.compute` : pour chaque photo, azimut vers le premier point suivant à au moins `heading_min_m` (3 m par

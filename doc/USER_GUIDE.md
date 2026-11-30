@@ -111,7 +111,7 @@ The *Import* tab also has *Check the files* and, if there are any, *Retry failed
 ## 3. The screen
 
 ```
-┌ toolbar: ← projects · Import │ Undo · Redo │ Start · End │ Positions mode … ⚙ Settings · ?
+┌ toolbar: ← projects · Import │ Undo · Redo · History │ Start · End │ Positions mode … ⚙ Settings · ?
 ├ tabs = steps: Import · Sync · Duplicates and stops · Positions and direction · Sequences · Export · Upload
 ├──────────────────────────────────────────────┬──────────────────────────────┐
 │ map                                          │ content of the open tab      │
@@ -241,7 +241,7 @@ confirmation** (the number of photos is shown). Excluded photos:
 ![Sequences tab](images/en/04-sequences.webp)
 *Sequences tab: creation, suggested cut, and for each sequence its export state (*exported*, *to re-export*), duration, length, headings and actions.*
 
-`Page Up` / `Page Down` move from one sequence to another. **Everything can be undone**: `Ctrl+Z` / `Ctrl+Y`.
+`Page Up` / `Page Down` move from one sequence to another. **Everything can be undone**: `Ctrl+Z` / `Ctrl+Y`. The **History** button (next to Redo) lists the latest edits (time, label, photos and columns touched): *Go back to this state* undoes the more recent actions at once (confirmation, `Ctrl+Y` redoes them); undone actions, greyed out, come back with *Redo up to here*. The journal keeps 200 edits.
 
 ---
 

@@ -107,24 +107,55 @@ def _apply(conn, data: dict, side: str) -> None:
     touch(conn, affected_sequences(data))  # undone / redone content differs from what may have been exported
 
 
+def _undo_one(conn) -> tuple[int, str]:
+    row = conn.execute("SELECT id, label, data FROM op_log WHERE undone = 0 ORDER BY id DESC LIMIT 1").fetchone()
+    if not row:
+        raise NothingToDo()
+    _apply(conn, json.loads(row["data"]), "before")
+    conn.execute("UPDATE op_log SET undone = 1 WHERE id=?", (row["id"],))
+    return row["id"], row["label"]
+
+
+def _redo_one(conn) -> tuple[int, str]:
+    row = conn.execute("SELECT id, label, data FROM op_log WHERE undone = 1 ORDER BY id ASC LIMIT 1").fetchone()
+    if not row:
+        raise NothingToDo()
+    _apply(conn, json.loads(row["data"]), "after")
+    conn.execute("UPDATE op_log SET undone = 0 WHERE id=?", (row["id"],))
+    return row["id"], row["label"]
+
+
 def undo(conn) -> str:
     with db.transaction(conn):
-        row = conn.execute("SELECT id, label, data FROM op_log WHERE undone = 0 ORDER BY id DESC LIMIT 1").fetchone()
-        if not row:
-            raise NothingToDo()
-        _apply(conn, json.loads(row["data"]), "before")
-        conn.execute("UPDATE op_log SET undone = 1 WHERE id=?", (row["id"],))
-    return i18n.tr(row["label"])
+        return i18n.tr(_undo_one(conn)[1])
 
 
 def redo(conn) -> str:
     with db.transaction(conn):
-        row = conn.execute("SELECT id, label, data FROM op_log WHERE undone = 1 ORDER BY id ASC LIMIT 1").fetchone()
+        return i18n.tr(_redo_one(conn)[1])
+
+
+class UnknownOp(Exception):
+    pass
+
+
+def revert_to(conn, op_id: int) -> dict:
+    """Go back to the state right after operation `op_id`, in one transaction: undo the more recent operations, or
+    (operation already undone) redo up to and including it. Nothing is removed from the journal."""
+    with db.transaction(conn):
+        row = conn.execute("SELECT undone FROM op_log WHERE id=?", (op_id,)).fetchone()
         if not row:
-            raise NothingToDo()
-        _apply(conn, json.loads(row["data"]), "after")
-        conn.execute("UPDATE op_log SET undone = 0 WHERE id=?", (row["id"],))
-    return i18n.tr(row["label"])
+            raise UnknownOp()
+        n = 0
+        if row["undone"]:
+            while conn.execute("SELECT 1 FROM op_log WHERE id=? AND undone=1", (op_id,)).fetchone():
+                _redo_one(conn)
+                n += 1
+            return {"n": n, "action": "redo"}
+        while conn.execute("SELECT 1 FROM op_log WHERE id>? AND undone=0", (op_id,)).fetchone():
+            _undo_one(conn)
+            n += 1
+        return {"n": n, "action": "undo"}
 
 
 def state(conn) -> dict:
@@ -133,6 +164,43 @@ def state(conn) -> dict:
     return {"undo": i18n.tr(u[0]) if u else None, "redo": i18n.tr(r[0]) if r else None}
 
 
+# what each editable photo column means for the user (French; translated when read)
+COL_LABELS = {
+    "sequence_id": "séquence", "rank": "séquence", "heading_manual": "sens de déplacement",
+    "heading_offset": "sens de déplacement", "heading_kept": "sens de déplacement conservé",
+    "lat": "position", "lon": "position", "pos_method": "position", "time_offset": "retard GPS",
+    "excluded": "exclusion", "yaw_offset": "orientation",
+}
+
+
+def summarize(data: dict) -> str:
+    """Short, translated description of what an operation changed (photos, columns, sequences, settings)."""
+    parts = []
+    photos = data.get("photos", [])
+    if photos:
+        cols = []
+        for _, b, a in photos:
+            for i, (x, y) in enumerate(zip(b, a)):
+                if x != y and COL_LABELS[PHOTO_COLS[i]] not in cols:
+                    cols.append(COL_LABELS[PHOTO_COLS[i]])
+        parts.append(i18n.tr(f"{len(photos)} photo(s)"))
+        parts += [i18n.tr(c) for c in cols]
+    ids_b = {s[0] for s in data.get("seq_before", [])}
+    ids_a = {s[0] for s in data.get("seq_after", [])}
+    if ids_a - ids_b:
+        parts.append(i18n.tr(f"{len(ids_a - ids_b)} séquence(s) créée(s)"))
+    if ids_b - ids_a:
+        parts.append(i18n.tr(f"{len(ids_b - ids_a)} séquence(s) supprimée(s)"))
+    if not (ids_a ^ ids_b) and data.get("seq_before") != data.get("seq_after"):
+        parts.append(i18n.tr("séquences modifiées"))
+    if "meta_after" in data:
+        parts.append(i18n.tr("réglage du projet"))
+    return " · ".join(parts)
+
+
 def history(conn, limit=50) -> list[dict]:
-    rows = conn.execute("SELECT id, ts, label, undone FROM op_log ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
-    return [{**dict(r), "label": i18n.tr(r["label"])} for r in rows]
+    rows = conn.execute("SELECT id, ts, label, undone, data FROM op_log ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+    return [
+        {"id": r["id"], "ts": r["ts"], "undone": r["undone"], "label": i18n.tr(r["label"]), "summary": summarize(json.loads(r["data"]))}
+        for r in rows
+    ]

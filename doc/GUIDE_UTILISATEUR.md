@@ -116,7 +116,7 @@ L'onglet *Import* contient aussi *Vérifier les fichiers* et, s'il y en a, *Rela
 ## 3. L'écran
 
 ```
-┌ barre d'outils : ← projets · Importer │ Annuler · Rétablir │ Début · Fin │ Mode Positions … ⚙ Réglages · ?
+┌ barre d'outils : ← projets · Importer │ Annuler · Rétablir · Historique │ Début · Fin │ Mode Positions … ⚙ Réglages · ?
 ├ onglets = étapes : Import · Synchro · Doublons et arrêts · Positions et sens · Séquences · Export · Envoi
 ├──────────────────────────────────────────────┬──────────────────────────────┐
 │ carte                                        │ contenu de l'onglet ouvert   │
@@ -256,7 +256,7 @@ de la sortie.
 ![Onglet Séquences](images/04-sequences.webp)
 *Onglet *Séquences* : création, découpage proposé, et pour chaque séquence son état d'export (*exportée*, *à réexporter*), sa durée, sa longueur, ses caps et ses actions.*
 
-`Page ↑` / `Page ↓` passent d'une séquence à l'autre. **Tout est annulable** : `Ctrl+Z` / `Ctrl+Y`.
+`Page ↑` / `Page ↓` passent d'une séquence à l'autre. **Tout est annulable** : `Ctrl+Z` / `Ctrl+Y`. Le bouton **Historique** (à côté de Rétablir) liste les dernières modifications (heure, libellé, photos et colonnes touchées) : *Revenir à cet état* annule d'un coup les actions plus récentes (confirmation, `Ctrl+Y` les rétablit) ; les actions annulées, grisées, se rétablissent avec *Rétablir jusqu'ici*. Le journal garde 200 modifications.
 
 ---
 
