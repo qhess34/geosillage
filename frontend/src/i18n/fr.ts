@@ -2,6 +2,7 @@
 export const fr = {
   'common.close': 'Fermer',
   'common.cancel': 'Annuler',
+  'common.working': 'Traitement en cours…',
   'common.save': 'Enregistrer',
   'common.remove': 'Retirer',
 

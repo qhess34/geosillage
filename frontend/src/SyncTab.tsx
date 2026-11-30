@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, GpxSummary, MANUAL_METHODS, PhotoDetail, PhotoRow, Sequence, SyncPoint, SyncRun } from './api'
 import { GpxSection } from './Gpx'
 import { rich, t, useLang } from './i18n'
@@ -97,8 +97,13 @@ export default function SyncTab({ gpx, onGpx, onGpxSnap, onView, onPreviewIds, p
   const med = scoped.length ? median(scoped.map((p) => p.offset_s)) : null
   const spread = points.length > 1 ? Math.max(...points.map((p) => p.offset_s)) - Math.min(...points.map((p) => p.offset_s)) : 0
 
+  const [busy, setBusy] = useState(false)
+  const [gpxBusy, setGpxBusy] = useState(false)
+  const guard = useRef(false) // blocks a second click before React re-renders
   const apply = () => {
-    if (offset == null) return
+    if (offset == null || guard.current || gpxBusy) return
+    guard.current = true
+    setBusy(true)
     api
       .syncApply(projectId, {
         offset_s: offset,
@@ -121,11 +126,15 @@ export default function SyncTab({ gpx, onGpx, onGpxSnap, onView, onPreviewIds, p
           }),
         )
       }, (e) => onError(e.message))
+      .finally(() => {
+        guard.current = false
+        setBusy(false)
+      })
   }
 
   return (
     <div className="sync">
-      <GpxSection projectId={projectId} gpx={gpx} onChanged={onGpx} onSnap={onGpxSnap} onError={onError} />
+      <GpxSection projectId={projectId} gpx={gpx} onChanged={onGpx} onSnap={onGpxSnap} onError={onError} onBusy={setGpxBusy} locked={busy} />
       {photo ? (
         <>
           <Viewer360 thumbUrl={api.thumbUrl(projectId, photo.id)} imageUrl={api.imageUrl(projectId, photo.id)} alt={photo.filename} height={260} yaw={photo.yaw_offset} pitch={photo.pitch_orig} roll={photo.roll_orig} flat={!photo.is_360} onView={onView} />
@@ -259,9 +268,10 @@ export default function SyncTab({ gpx, onGpx, onGpxSnap, onView, onPreviewIds, p
         {t('sync.previewInfo', { n: preview.count })}
       </p>
       <div className="actions">
-        <button className="primary" disabled={offset == null || (scope === 'sequence' && !seq) || (scope === 'range' && !range) || (scope === 'from' && !photo)} onClick={apply}>
+        <button className="primary" disabled={busy || gpxBusy || offset == null || (scope === 'sequence' && !seq) || (scope === 'range' && !range) || (scope === 'from' && !photo)} onClick={apply}>
           {t('sync.applyBtn', { offset: offset == null ? '' : fmt(offset) }).trim()}
         </button>
+        {busy && <progress className="busy-bar" aria-label={t('common.working')} />}
       </div>
       <p className="small-text muted">
         {t('sync.footer')}

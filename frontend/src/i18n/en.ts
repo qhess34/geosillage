@@ -4,6 +4,7 @@ import type { Key } from './fr'
 export const en: Record<Key, string> = {
   'common.close': 'Close',
   'common.cancel': 'Cancel',
+  'common.working': 'Working…',
   'common.save': 'Save',
   'common.remove': 'Remove',
 

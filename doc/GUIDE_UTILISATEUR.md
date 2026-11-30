@@ -286,7 +286,7 @@ appliquées restent).
 4. Vérifier sur d'autres photos (`←` `→`). Enregistrer des **points de calage** sur plusieurs repères : la médiane
    est proposée.
 5. *Appliquer* à toute la sortie (proposé par défaut pour la première synchronisation), à la séquence, à une plage,
-   ou **à partir de la photo courante** jusqu'à la fin de la sortie.
+   ou **à partir de la photo courante** jusqu'à la fin de la sortie. Pendant l'application, une barre de chargement s'affiche et les boutons de l'onglet sont grisés (pas de double déclenchement).
 
 **Retard qui change pendant la sortie** (par exemple 2 s sur les 100 premières photos, puis 1 s) : synchroniser
 d'abord toute la sortie, puis aller là où le retard change et synchroniser à nouveau. Après une première

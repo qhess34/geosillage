@@ -269,7 +269,7 @@ go back to the camera GPS; *Remove the GPX* forgets it (the positions already ap
 4. Check on other photos (`←` `→`). Save **calibration points** on several landmarks: the median is
    suggested.
 5. *Apply* to the whole ride (suggested by default for the first sync), to the sequence, to a range, or **from the
-   current photo** to the end of the ride.
+   current photo** to the end of the ride. While it runs, a loading bar is shown and the tab's buttons are disabled (no double trigger).
 
 **Delay that changes during the ride** (for example 2 s on the first 100 photos, then 1 s): synchronise the whole
 ride first, then go where the delay changes and synchronise again. After a first synchronisation, the suggested scope
