@@ -1,0 +1,21 @@
+import { expect, newProject, openProject, pickOnTimeline, tab, test } from './helpers'
+
+test('export : « Tout cocher » bascule en « Tout décocher » quand tout est coché', async ({ page, request }) => {
+  await newProject(request, 'Export coches')
+  await openProject(page, 'Export coches')
+  await pickOnTimeline(page, 0.2)
+  await page.keyboard.press('d')
+  for (let i = 0; i < 10; i++) await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('f')
+  await tab(page, 'Export').click()
+  const boxes = page.locator('.export-list input[type="checkbox"]')
+  await expect(boxes.first()).toBeChecked()
+  const toggle = page.getByRole('button', { name: 'Tout décocher' })
+  await expect(toggle).toBeVisible()
+  await toggle.click()
+  await expect(boxes.first()).not.toBeChecked()
+  await expect(page.getByRole('button', { name: 'Tout cocher' })).toBeVisible()
+  await page.getByRole('button', { name: 'Tout cocher' }).click()
+  await expect(boxes.first()).toBeChecked()
+  await expect(page.getByRole('button', { name: 'Tout décocher' })).toBeVisible()
+})

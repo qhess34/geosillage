@@ -797,6 +797,7 @@ export const en: Record<Key, string> = {
   'exp.sequences': 'Sequences',
   'exp.unchangedUnticked': 'Sequences already exported and unchanged are unticked.',
   'exp.tickAll': 'Tick all',
+  'exp.untickAll': 'Untick all',
   'exp.tickPending': 'Only the sequences to export ({n})',
   'exp.noSequence': 'No sequence.',
   'exp.exported': 'exported',

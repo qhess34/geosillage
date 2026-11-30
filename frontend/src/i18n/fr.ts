@@ -796,6 +796,7 @@ export const fr = {
   'exp.sequences': 'Séquences',
   'exp.unchangedUnticked': 'Les séquences déjà exportées et inchangées sont décochées.',
   'exp.tickAll': 'Tout cocher',
+  'exp.untickAll': 'Tout décocher',
   'exp.tickPending': 'Seulement les séquences à exporter ({n})',
   'exp.noSequence': 'Aucune séquence.',
   'exp.exported': 'exportée',

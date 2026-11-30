@@ -505,7 +505,7 @@ Onglet **Export** :
    sauvegardées dans le projet : **Restaurer les photos sources** les remet, et ramène les fichiers à leur
    emplacement et à leur nom d'origine.
 3. **Séquences à exporter** : sont cochées par défaut celles jamais exportées ou modifiées depuis leur dernier
-   export. *Tout cocher* pour tout réexporter.
+   export. *Tout cocher* pour tout réexporter ; quand tout est coché, le bouton devient *Tout décocher*.
 4. Options : *Compatibilité Panoramax* (cochée : un cap arrondi à 0° est écrit 0,6°, car Panoramax prend 0 pour
    « absent » et le recalculerait), *Exclure les photos en saut GPS non corrigées* (cochée : leur position est
    fausse), *Corriger l'heure de prise de vue* (proposée et cochée si l'horloge de l'appareil est décalée de façon
