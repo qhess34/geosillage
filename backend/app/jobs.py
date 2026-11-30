@@ -31,6 +31,7 @@ class JobContext:
         self.id = job_id
         self.cancel_event = threading.Event()
         self._last_write = 0.0
+        self._lock = threading.Lock()
 
     def check(self) -> None:
         if self.cancel_event.is_set():
@@ -41,7 +42,7 @@ class JobContext:
         if not force and now - self._last_write < 0.3:
             return
         self._last_write = now
-        with db.open_project(self.project_id) as conn:
+        with self._lock, db.open_project(self.project_id) as conn:
             sets, args = ["done=?", "updated_at=?"], [done, now]
             if total is not None:
                 sets.append("total=?")
@@ -50,6 +51,12 @@ class JobContext:
                 sets.append("message=?")
                 args.append(message)
             conn.execute(f"UPDATE job SET {', '.join(sets)} WHERE id=?", (*args, self.id))
+
+
+    def note(self, message: str) -> None:
+        """Replaces the message only (progress counters kept)."""
+        with self._lock, db.open_project(self.project_id) as conn:
+            conn.execute("UPDATE job SET message=?, updated_at=? WHERE id=?", (message, time.time(), self.id))
 
 
 _running: dict[str, JobContext] = {}
