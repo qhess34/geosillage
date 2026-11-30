@@ -566,7 +566,8 @@ exportées non publiées** pour toutes à la fois.
 Chaque séquence est envoyée depuis le dossier de son dernier export, comme **une seule séquence Panoramax** (ni
 redécoupée, ni dédoublonnée). Une séquence modifiée depuis son export est d'abord réexportée. L'avancement s'affiche
 en bas de l'écran ; après l'envoi, Panoramax traite les photos (floutage) : la publication est terminée quand la
-séquence est prête. Un envoi interrompu (réseau coupé…) reprend où il s'était arrêté en relançant la publication.
+séquence est prête. Les coupures passagères (délai dépassé, instance surchargée) sont réessayées automatiquement ; si des fichiers
+restent non envoyés, relancer la publication reprend où elle s'était arrêtée, sans renvoyer les fichiers reçus.
 
 Ensuite, onglets *Séquences*, *Export* et *Envoi* : badge *publiée sur Panoramax* et lien *voir* (ouvre la première photo
 sur le site de l'instance) ; *modifiée depuis la publication* si la séquence a changé depuis (corrections à
