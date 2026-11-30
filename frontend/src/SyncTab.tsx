@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { setBusy as setGlobalBusy } from './busy'
 import { api, GpxSummary, MANUAL_METHODS, PhotoDetail, PhotoRow, Sequence, SyncPoint, SyncRun } from './api'
 import { GpxSection } from './Gpx'
 import { rich, t, useLang } from './i18n'
@@ -104,6 +105,7 @@ export default function SyncTab({ gpx, onGpx, onGpxSnap, onView, onPreviewIds, p
     if (offset == null || guard.current || gpxBusy) return
     guard.current = true
     setBusy(true)
+    setGlobalBusy(true, t('sync.busy'))
     api
       .syncApply(projectId, {
         offset_s: offset,
@@ -129,6 +131,7 @@ export default function SyncTab({ gpx, onGpx, onGpxSnap, onView, onPreviewIds, p
       .finally(() => {
         guard.current = false
         setBusy(false)
+        setGlobalBusy(false)
       })
   }
 
@@ -271,7 +274,6 @@ export default function SyncTab({ gpx, onGpx, onGpxSnap, onView, onPreviewIds, p
         <button className="primary" disabled={busy || gpxBusy || offset == null || (scope === 'sequence' && !seq) || (scope === 'range' && !range) || (scope === 'from' && !photo)} onClick={apply}>
           {t('sync.applyBtn', { offset: offset == null ? '' : fmt(offset) }).trim()}
         </button>
-        {busy && <progress className="busy-bar" aria-label={t('common.working')} />}
       </div>
       <p className="small-text muted">
         {t('sync.footer')}

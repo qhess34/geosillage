@@ -1737,12 +1737,3 @@ a.button-link:hover {
   }
 }
 
-/* Indeterminate bar shown while a request of the tab is running */
-.busy-bar {
-  width: 100%;
-  height: 6px;
-}
-.actions .busy-bar {
-  flex: 1;
-  align-self: center;
-}

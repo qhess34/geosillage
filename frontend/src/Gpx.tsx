@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { setBusy as setGlobalBusy } from './busy'
 import { api, FsListing, GpxSnapStats, GpxSummary, UndoState } from './api'
 import type { SnapPreview } from './OsmSnapPanel'
 import { useDraggable } from './useDraggable'
@@ -100,12 +101,14 @@ export function GpxSection({
     if (guard.current || locked) return
     guard.current = true
     setBusy(true)
+    setGlobalBusy(true, t('gpx.busy'))
     onBusy?.(true)
     start()
       .then((r) => onChanged(r.gpx), (e) => onError(e.message))
       .finally(() => {
         guard.current = false
         setBusy(false)
+        setGlobalBusy(false)
         onBusy?.(false)
       })
   }
@@ -119,7 +122,6 @@ export function GpxSection({
   return (
     <section className="gpx-section">
       <h3>{t('gpx.ref')}</h3>
-      {busy && <progress className="busy-bar" aria-label={t('common.working')} />}
       <div className="row wrap">
         <label>
           <input type="radio" checked={!gpx?.in_use} disabled={off} onChange={() => gpx && run(() => api.gpxPatch(projectId, { in_use: false }))} /> {t('gpx.cameraGps')}
@@ -289,6 +291,7 @@ export function GpxSnapDialog({
     if (guard.current) return
     guard.current = true
     setBusy(true)
+    setGlobalBusy(true, t('gpx.busy.snap'))
     api
       .gpxSnap(projectId, { start_idx: range[0], end_idx: range[1], max_dist: maxDist, keep_manual: keepManual })
       .then(
@@ -308,6 +311,7 @@ export function GpxSnapDialog({
       .finally(() => {
         guard.current = false
         setBusy(false)
+        setGlobalBusy(false)
       })
   }
   return (
@@ -371,7 +375,6 @@ export function GpxSnapDialog({
             })
           : t('gpx.snap.computing')}
       </p>
-      {busy && <progress className="busy-bar" aria-label={t('common.working')} />}
       <div className="row">
         <span className="spacer" />
         <button onClick={onClose}>{t('common.cancel')}</button>
