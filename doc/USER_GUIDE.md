@@ -401,7 +401,7 @@ No panorama tag (XMP-GPano) is written, and only positions and headings are sent
 Arrows on the map (zoom ≥ 15). At a stop (red light, pause), the computed heading is the direction of arrival at the
 stop (otherwise that of departure): the photo kept from a stop therefore always has a heading. *Positions and direction* tab: dial, `[` / `]` (±1°, Shift: ±5°), entering a manual heading, *Back to the computed heading*.
 **Direction-of-travel offset** (added to the computed headings): on the **whole ride** (*Positions and direction* tab, *Direction of travel and
-orientation* › *Whole ride*) or on **a series of photos** (selected on the timeline, then right-click *Direction-of-travel offset of these N photos…*, or
+orientation* › *Whole ride*; two modes: **Set to N°**, the offset added to the computed heading becomes exactly N° (the heading itself is not fixed; 0 removes it), or **Rotate by N°**, added to the current offset; scopes *Whole ride*, *Current sequence* (that of the photo shown) or *Selection* (timeline range, disabled without one); confirmation with the photo count, `Ctrl+Z` undoes) or on **a series of photos** (selected on the timeline, then right-click *Direction-of-travel offset of these N photos…*, or
 *Shift* in the range tools of the *Positions and direction* tab). The value replaces the offset already set on these photos; 0
 removes it. This setting does not depend on sequences, which are only a split. On a range, also *Set* (same manual
 heading for all) and *Computed headings*. Manual headings are never overwritten; a manual heading next to a corrected position is marked
@@ -419,9 +419,11 @@ the road (in the application as on Panoramax).
 
 ### Camera badly aligned on the helmet, or upside down
 
-Angle field and **↻ Rotate by N°** button (disabled at 0°: the angle is added, 0 changes nothing):
-- on all the photos of the ride (*Positions and direction* tab, *Direction of travel and orientation* › *Whole ride*, *Camera mount*);
-- on a selected series of photos: right-click *Camera orientation of these N photos…*, or the range tools of the *Positions and direction* tab.
+*Camera mount* block (*Positions and direction* tab, *Direction of travel and orientation* › *Whole ride*):
+mode **Rotate by N°** (the angle is added to the current orientation; disabled at 0°) or **Set to N°** (every photo gets exactly N°;
+N = 0 resets to 0°), scope *Whole ride*, *Current sequence* (that of the photo shown) or *Selection* (timeline range; disabled without one),
+with a confirmation (photo count, `Ctrl+Z`).
+A series of photos: also right-click *Camera orientation of these N photos…*, or the range tools of the *Positions and direction* tab.
 
 Like the heading offset, the orientation does not depend on sequences.
 
@@ -561,6 +563,9 @@ and **send only the differences**, without republishing:
    (box to tick, permanent).
 3. **Put back the previous values** sends again the values Panoramax had before the last upload (deleted photos do not
    come back).
+
+A wanted orientation of 0° is sent as 0.01°: the Panoramax viewer ignores a yaw of 0 and falls back to the file's
+orientation; 0.01° on the instance counts as 0 (nothing sent again).
 
 This comparison exists for sequences published **by the application**. For sequences already online (published
 otherwise, or old), create a **Panoramax project** (below).

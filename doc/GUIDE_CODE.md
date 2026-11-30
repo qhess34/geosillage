@@ -245,7 +245,11 @@ la vue est dans le repère corrigé ; si l'on regarde la route à l'angle `y`, l
 `orientation + y`. `GPSImgDirection` reste le sens de déplacement (le viewer Panoramax ouvre la photo en comparant
 ce cap à la direction vers la photo précédente). `POST …/headings/yaw` : `yaw` (valeur fixée) ou `add` (ajoutée à
 chaque photo : caméra à l'envers = 180°), sur des photos, une plage, une séquence (`sequence_id`) ou tout le projet
-(`all`). Interface : `YawRotate.tsx` (correction du montage de la caméra sur le casque : angle libre,
+(`all`). Réglages en masse (`RideSettings` › `BulkAngle.tsx`, un bloc par réglage : orientation = `yaw`, décalage du
+sens = `heading_offset`) : mode « Tourner de N° » (`add`) ou « Fixer à N° » (`yaw`, 0 = `null` ; décalage : `value`
+remplace le décalage, ajouté au cap calculé, sans fixer le cap), portée Toute la sortie / Séquence en cours (photo
+affichée) / Sélection (plage, désactivée sans plage), confirmation avec le nombre de photos. `POST …/headings/offset`
+accepte `sequence_id` et `add` (rotation du décalage, `undo.undoable`). Interface : `YawRotate.tsx` (correction du montage de la caméra sur le casque : angle libre,
 `localStorage['pss-yaw-angle']`, « ↻ Tourner de N° » = `add` (grisé à 0), jamais `yaw` qui effacerait les angles de tête ; « Remettre à 0° » = `yaw: null`, avec `ConfirmYaw` ; « L'avant est ici » = la seule photo affichée, même avec une plage)
 pour tout le projet (*Toute la sortie*) et la plage (le bouton « L'avant est ici » est défocalisé après clic : Espace/Entrée ne le redéclenchent pas) de l'onglet Positions et sens.
 
@@ -366,6 +370,10 @@ connexion, jeton privé, paramètres de l'envoi, reprise, réexport préalable, 
 à faire avec le compte de l'utilisateur, en visibilité « moi seulement ».
 
 ## Séquences déjà publiées (corrections)
+
+Lacet voulu 0 (|yaw| < 0,005) pour une photo 360 : `_expected` donne `NUDGE` (0,01°), car le viewer ignore `pers:yaw = 0`
+et retombe sur `PoseHeadingDegrees` du fichier ; l'écart avec 0 côté serveur est sous `YAW_TOLERANCE` (pas de renvoi).
+L'export et l'écriture EXIF ne changent pas.
 
 `panoramax.py` (`link`, `compare`, `push`, `revert`), routes `…/sequences/{sid}/panoramax/{link,compare,push,revert}`,
 interface `PublishedEdit.tsx` (onglet Séquences). L'API Panoramax permet de modifier une photo publiée

@@ -551,6 +551,11 @@ export default function ProjectView({ projectId, onBack }: { projectId: string; 
   const rideSettings = (
     <RideSettings
       project={project}
+      seq={(() => {
+        const sq = current?.sequence_id != null ? sequences.find((x) => x.id === current.sequence_id) : undefined
+        return sq ? { id: sq.id, name: sq.name, count: sq.count } : null
+      })()}
+      range={range}
       onDone={(u) => {
         afterHeadingChange(u)
         refresh()

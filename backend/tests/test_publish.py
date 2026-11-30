@@ -384,6 +384,24 @@ def test_panoramax_project_import_and_corrections(account):
         assert client.get(f"{base}/compare").json()["photos_to_update"] == 0
 
 
+def test_panoramax_wanted_yaw_zero_is_sent_as_nudge(account):
+    """The viewer ignores a yaw of 0 (falls back to the file's heading): a wanted 0 is sent as 0.01, and 0.01 on the server
+    counts as 0, so nothing is sent again."""
+    with TestClient(main.app) as client:
+        connect(client, account)
+        cid = account.add_sequence(10, yaw=20.0)
+        pid = client.post("/api/panoramax/projects", json={"name": "Z", "collections": [cid]}).json()["id"]
+        wait_jobs(client, pid)
+        (seq,) = client.get(f"/api/projects/{pid}/sequences").json()["sequences"]
+        base = f"/api/projects/{pid}/sequences/{seq['id']}/panoramax"
+        client.post(f"/api/projects/{pid}/headings/yaw", json={"sequence_id": seq["id"], "yaw": None})
+        assert client.get(f"{base}/compare").json()["orientations"] == 10
+        client.post(f"{base}/push", json={})
+        wait_jobs(client, pid)
+        assert account.patches and all(b["yaw"] == pytest.approx(0.01) for _, b in account.patches)
+        assert client.get(f"{base}/compare").json()["photos_to_update"] == 0  # 0.01 on the server = 0 wanted
+
+
 def test_panoramax_project_refuses_file_operations(account):
     with TestClient(main.app) as client:
         connect(client, account)

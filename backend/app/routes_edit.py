@@ -334,9 +334,11 @@ def heading_range(pid: str, body: HeadingRangeIn):
 
 class HeadingOffsetIn(BaseModel):
     value: float = Field(ge=-360, le=360)  # degrees added to the computed headings (0: none)
-    all: bool = False  # the whole ride, otherwise the photos start_idx..end_idx
+    all: bool = False  # the whole ride, otherwise a sequence or the photos start_idx..end_idx
+    sequence_id: int | None = None
     start_idx: int | None = None
     end_idx: int | None = None
+    add: bool = False  # rotate: value is added to each photo's current offset (default: set it, 0 removes it)
 
 
 @router.post("/headings/offset")
@@ -347,11 +349,22 @@ def heading_offset(pid: str, body: HeadingOffsetIn):
     with db.open_project(pid) as conn:
         if body.all:
             where, args, what = "", (), "toute la sortie"
+        elif body.sequence_id is not None:
+            where, args, what = "WHERE sequence_id=?", (body.sequence_id,), "séquence"
         elif body.start_idx is not None and body.end_idx is not None:
             a, b = sorted((body.start_idx, body.end_idx))
             where, args, what = "WHERE idx BETWEEN ? AND ?", (a, b), f"photos {a + 1} → {b + 1}"
         else:
-            raise HTTPException(400, "Indiquez la plage de photos ou toute la sortie")
+            raise HTTPException(400, "Indiquez la plage de photos, une séquence ou toute la sortie")
+        if body.add:
+            label = f"Décalage du cap tourné de {body.value:+g}° ({what})"
+            with undo.undoable(conn, label):
+                rows = conn.execute(f"SELECT id, heading_offset FROM photo {where}", args).fetchall()
+                conn.executemany(
+                    "UPDATE photo SET heading_offset=? WHERE id=?",
+                    [(_norm180((r["heading_offset"] or 0) + body.value) or None, r["id"]) for r in rows],
+                )
+            return {"changed": len(rows), "undo": undo.state(conn)}
         label = f"Décalage du cap {v:+g}° ({what})" if v else f"Décalage du cap retiré ({what})"
         with undo.undoable(conn, label):
             n = conn.execute(f"UPDATE photo SET heading_offset=? {where}", (v, *args)).rowcount
