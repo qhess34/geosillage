@@ -249,7 +249,7 @@ confirmation** (le nombre de photos est indiqué). Les photos exclues :
 
 **Modifier une séquence** (onglet *Séquences*) : clic sur le nom = aller au début ; double-clic ou *Renommer* ;
 *Limites = plage* (la séquence devient la plage sélectionnée) ; *Fusionner avec la suivante* ; *Couper ici* ;
-*Supprimer* (les photos redeviennent non classées). Les séquences au nom par défaut sont renumérotées dans l'ordre
+*Supprimer* (les photos redeviennent non classées). Une nouvelle séquence est nommée par défaut `AAAAMMJJ_NN` (date de sa première photo, rang dans le projet) ; les anciennes séquences « Séquence N » sont renumérotées dans l'ordre
 de la sortie.
 
 
