@@ -353,9 +353,15 @@ jamais `relative_heading`) ; envoi des fichiers (3 en parallèle, `POST …/file
 `not_processed` à 0, 30 min max) ; vérification : 1 collection de `nb_items` photos. Tables `publication` (un envoi
 = une ligne : état `uploading` → `processing` → `ready` / `error`) et `published_photo` (photo → `picture_id`,
 pour le lien vers le viewer `#focus=pic&pic=…` et pour l'étape « modifier une séquence publiée »). Reprise : une
-publication restée `uploading` reprend dans le même upload set (`GET …/files`). `list_with_stats` :
+publication restée `uploading` reprend dans le même upload set (`GET …/files` ; seul un 404 en fait créer un autre).
+**Nouveaux essais** : `_request` rejoue une requête après une erreur réseau httpx ou 429/502/503/504 (attente
+croissante, `Retry-After` respecté, 4 essais ; 5 par fichier, puis une seconde passe sur les fichiers en échec ;
+lecture 300 s pour un fichier) ; un fichier reçu malgré une réponse perdue revient en 409. Création : après une
+réponse perdue (ReadTimeout, 502/504), `_find_upload_set` cherche dans `GET /api/users/me/upload_sets` (même titre,
+non complété, récent) avant de recréer ; si l'instance ne peut pas répondre, pas de nouvelle création. L'attente du
+traitement tolère les erreurs jusqu'à son échéance. Messages : texte de l'exception seulement (jamais les en-têtes). `list_with_stats` :
 `last_publication`, `changed_since_publication`. Tests : `test_publish.py` (faux serveur `httpx.MockTransport` :
-connexion, jeton privé, paramètres de l'envoi, reprise, réexport préalable). Un envoi réel n'a pas été testé :
+connexion, jeton privé, paramètres de l'envoi, reprise, réexport préalable, pannes injectées par `faults`). Un envoi réel n'a pas été testé :
 à faire avec le compte de l'utilisateur, en visibilité « moi seulement ».
 
 ## Séquences déjà publiées (corrections)
