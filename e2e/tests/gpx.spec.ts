@@ -36,3 +36,24 @@ test('GPX : import dans l\'onglet Synchro, décalage horaire détecté, recalage
   await page.keyboard.press('Control+z')
   await expect.poll(async () => (await rows(request, pid)).some((r) => r.pos_method === 'gpx')).toBe(false)
 })
+
+test('Synchro : double clic sur Appliquer → une seule requête, bouton grisé et barre de chargement pendant l\'action', async ({ page, request }) => {
+  await newProject(request, 'SyncBusy')
+  await openProject(page, 'SyncBusy')
+  await tab(page, 'Synchro').click()
+  let calls = 0
+  await page.route('**/timesync/apply', async (route) => {
+    calls++
+    await new Promise((r) => setTimeout(r, 1200))
+    await route.continue()
+  })
+  const btn = page.locator('.sync .actions button.primary')
+  await page.locator('.sync input[type=number]').first().fill('1').catch(() => undefined)
+  await expect(btn).toBeEnabled()
+  await btn.dblclick()
+  await expect(btn).toBeDisabled()
+  await expect(page.locator('.statusbar .busy-job progress')).toBeVisible()
+  await expect(page.locator('.toast')).toBeVisible()
+  await expect(page.locator('.statusbar .busy-job progress')).toHaveCount(0)
+  expect(calls).toBe(1)
+})

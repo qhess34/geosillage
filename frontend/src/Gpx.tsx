@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { setBusy as setGlobalBusy } from './busy'
 import { api, FsListing, GpxSnapStats, GpxSummary, UndoState } from './api'
 import type { SnapPreview } from './OsmSnapPanel'
 import { useDraggable } from './useDraggable'
@@ -79,41 +80,58 @@ export function GpxSection({
   onChanged,
   onSnap,
   onError,
+  onBusy,
+  locked,
 }: {
   projectId: string
   gpx: GpxSummary | null
   onChanged: (g: GpxSummary | null) => void // the track of the sync changed: reload it
   onSnap: () => void // open the « project onto the GPX line » dialog
   onError: (m: string) => void
+  onBusy?: (b: boolean) => void // reports a request in progress (the tab locks its other actions)
+  locked?: boolean // another action of the tab is running
 }) {
   useLang()
   const [picking, setPicking] = useState(false)
   const [busy, setBusy] = useState(false)
   const [forget, setForget] = useState(false)
   const [shiftEdit, setShiftEdit] = useState<string | null>(null) // hours being typed
-  const run = (p: Promise<{ gpx: GpxSummary | null }>) => {
+  const guard = useRef(false) // blocks a second trigger before React re-renders
+  const run = (start: () => Promise<{ gpx: GpxSummary | null }>) => {
+    if (guard.current || locked) return
+    guard.current = true
     setBusy(true)
-    p.then((r) => onChanged(r.gpx), (e) => onError(e.message)).finally(() => setBusy(false))
+    setGlobalBusy(true, t('gpx.busy'))
+    onBusy?.(true)
+    start()
+      .then((r) => onChanged(r.gpx), (e) => onError(e.message))
+      .finally(() => {
+        guard.current = false
+        setBusy(false)
+        setGlobalBusy(false)
+        onBusy?.(false)
+      })
   }
+  const off = busy || !!locked
   const saveShift = () => {
     const h = Number((shiftEdit ?? '').replace(',', '.').replace('−', '-'))
     if (!Number.isFinite(h) || Math.abs(h) > 15) return onError(t('gpx.shiftInvalid'))
     setShiftEdit(null)
-    run(api.gpxPatch(projectId, { shift_s: Math.round(h * 3600) }))
+    run(() => api.gpxPatch(projectId, { shift_s: Math.round(h * 3600) }))
   }
   return (
     <section className="gpx-section">
       <h3>{t('gpx.ref')}</h3>
       <div className="row wrap">
         <label>
-          <input type="radio" checked={!gpx?.in_use} disabled={busy} onChange={() => gpx && run(api.gpxPatch(projectId, { in_use: false }))} /> {t('gpx.cameraGps')}
+          <input type="radio" checked={!gpx?.in_use} disabled={off} onChange={() => gpx && run(() => api.gpxPatch(projectId, { in_use: false }))} /> {t('gpx.cameraGps')}
         </label>
         <label title={gpx ? '' : t('gpx.importFirst')}>
-          <input type="radio" checked={!!gpx?.in_use} disabled={!gpx || busy} onChange={() => run(api.gpxPatch(projectId, { in_use: true }))} /> {t('gpx.track')}
+          <input type="radio" checked={!!gpx?.in_use} disabled={!gpx || off} onChange={() => run(() => api.gpxPatch(projectId, { in_use: true }))} /> {t('gpx.track')}
           {gpx ? ` « ${gpx.name} »` : ''}
         </label>
         <span className="spacer" />
-        <button className="small" disabled={busy} onClick={() => setPicking(true)}>
+        <button className="small" disabled={off} onClick={() => setPicking(true)}>
           {gpx ? t('gpx.other') : t('gpx.import')}
         </button>
       </div>
@@ -153,13 +171,13 @@ export function GpxSection({
             )}
           </div>
           <div className="row wrap">
-            <button className="small" onClick={onSnap} title={t('gpx.snapTitle')}>
+            <button className="small" disabled={off} onClick={onSnap} title={t('gpx.snapTitle')}>
               {t('gpx.snapBtn')}
             </button>
             <span className="spacer" />
             <button
               className="small"
-              disabled={busy}
+              disabled={off}
               onClick={() => setForget(true)}
             >
               {t('gpx.forget')}
@@ -180,7 +198,7 @@ export function GpxSection({
           onCancel={() => setForget(false)}
           onConfirm={() => {
             setForget(false)
-            run(api.gpxDelete(projectId))
+            run(() => api.gpxDelete(projectId))
           }}
         >
           <p>
@@ -193,7 +211,7 @@ export function GpxSection({
           onClose={() => setPicking(false)}
           onPick={(path) => {
             setPicking(false)
-            run(api.gpxImport(projectId, path))
+            run(() => api.gpxImport(projectId, path))
           }}
         />
       )}
@@ -268,8 +286,12 @@ export function GpxSnapDialog({
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
   }, [onClose])
+  const guard = useRef(false)
   const apply = () => {
+    if (guard.current) return
+    guard.current = true
     setBusy(true)
+    setGlobalBusy(true, t('gpx.busy.snap'))
     api
       .gpxSnap(projectId, { start_idx: range[0], end_idx: range[1], max_dist: maxDist, keep_manual: keepManual })
       .then(
@@ -286,7 +308,11 @@ export function GpxSnapDialog({
           ),
         (e) => onError(e.message),
       )
-      .finally(() => setBusy(false))
+      .finally(() => {
+        guard.current = false
+        setBusy(false)
+        setGlobalBusy(false)
+      })
   }
   return (
     <div className="snap-panel snap-modal gpx-snap small-text" ref={box} role="dialog" aria-label={t('gpx.snap.title')} style={style}>
