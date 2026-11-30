@@ -256,7 +256,7 @@ def test_default_names_follow_the_ride(project):
     client.patch(f"/api/projects/{pid}/sequences/{seqs[1]['id']}", json={"name": "Retour"})
     r = client.post(f"/api/projects/{pid}/sequences/cut", params={"photo_id": ph[30]["id"]}).json()
     names = [s["name"] for s in r["sequences"]]
-    assert re.fullmatch(r"\d{8}_01", names[0]) and re.fullmatch(r"\d{8}_\d{2}", names[1]) and names[2] == "Retour"
+    assert re.fullmatch(r"\d{8}_\d{4}(_\d+)?", names[0]) and re.fullmatch(r"\d{8}_\d{4}(_\d+)?", names[1]) and names[2] == "Retour"
     assert len(set(names)) == 3
     r = client.post(f"/api/projects/{pid}/sequences/merge", json={"ids": [r["sequences"][0]["id"], r["sequences"][1]["id"]]}).json()
     assert [s["name"] for s in r["sequences"]][1:] == ["Retour"] and len(r["sequences"]) == 2

@@ -236,7 +236,7 @@ confirmation** (the number of photos is shown). Excluded photos:
 
 **Editing a sequence** (*Sequences* tab): click on the name = go to the start; double-click or *Rename*;
 *Bounds = range* (the sequence becomes the selected range); *Merge with the next one*; *Cut here*;
-*Delete* (the photos become unclassified again). A new sequence is named `YYYYMMDD_NN` by default (date of its first photo, rank in the project); older “Séquence N” sequences are renumbered in ride order.
+*Delete* (the photos become unclassified again). A new sequence is named `YYYYMMDD_HHmm` by default (date and time of its first photo); older “Séquence N” sequences are renumbered in ride order.
 
 ![Sequences tab](images/en/04-sequences.webp)
 *Sequences tab: creation, suggested cut, and for each sequence its export state (*exported*, *to re-export*), duration, length, headings and actions.*

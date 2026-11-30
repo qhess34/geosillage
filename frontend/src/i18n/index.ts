@@ -30,7 +30,7 @@ if (typeof document !== 'undefined') document.documentElement.lang = current
 export const getLang = (): Lang => current
 
 // Old default names are stored in French ("Séquence 3"): shown as "Sequence 3" in English only.
-// New default names (YYYYMMDD_NN) are language-neutral and shown as stored.
+// New default names (YYYYMMDD_HHmm) are language-neutral and shown as stored.
 // Used for display only; inputs keep the stored name.
 export function seqName(name: string): string {
   const m = /^Séquence (\d+)$/.exec(name)

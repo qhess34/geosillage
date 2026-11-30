@@ -35,18 +35,18 @@ def renumber_default_names(conn) -> None:
             conn.execute("UPDATE sequence SET name=? WHERE id=?", (f"Séquence {i}", r["id"]))
 
 
-AUTO_NAME = re.compile(r"^\d{8}_\d{2,}$")
+AUTO_NAME = re.compile(r"^\d{8}_\d{4}(_\d+)?$")
 
 
 def _next_name(conn, first_ts: float | None = None) -> str:
-    """YYYYMMDD_NN: date of the first photo (camera clock, as displayed), NN = rank in the project (unique)."""
-    t = time.gmtime(first_ts if first_ts is not None else time.time())
-    day = time.strftime("%Y%m%d", t)
+    """YYYYMMDD_HHmm of the first photo (camera clock, as displayed); a numeric suffix if the name is taken."""
+    base = time.strftime("%Y%m%d_%H%M", time.gmtime(first_ts if first_ts is not None else time.time()))
     names = {r[0] for r in conn.execute("SELECT name FROM sequence")}
-    n = len(names) + 1
-    while f"{day}_{n:02d}" in names:
+    name, n = base, 1
+    while name in names:
         n += 1
-    return f"{day}_{n:02d}"
+        name = f"{base}_{n}"
+    return name
 
 
 def _eligible(conn, start_idx: int, end_idx: int, allow_sid=None) -> tuple[list[int], int, list[int]]:

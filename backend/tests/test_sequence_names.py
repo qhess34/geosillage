@@ -29,16 +29,16 @@ def test_create_split_and_days(monkeypatch):
     conn = _conn([D1 + 23 * 3600 + 59 * 60 + i * 30 for i in range(4)] + [D2 + i for i in range(4)])
     sequences.create(conn, 0, 3)
     sequences.create(conn, 4, 7)
-    assert _names(conn) == ["20260101_01", "20260102_02"]
-    new = sequences.split(conn, 1, 2)  # first photo of the new sequence is 00:00:29 next day
-    assert conn.execute("SELECT name FROM sequence WHERE id=?", (new,)).fetchone()[0] == "20260102_03"
+    assert _names(conn) == ["20260101_2359", "20260102_0000"]
+    new = sequences.split(conn, 1, 2)  # first photo of the new sequence is 00:00:02 next day
+    assert conn.execute("SELECT name FROM sequence WHERE id=?", (new,)).fetchone()[0] == "20260102_0000_2"
 
 
 def test_unique_and_custom_names(monkeypatch):
     monkeypatch.setattr(db, "EFF_FLAGS_SQL", "p.flags")
     conn = _conn([D1 + i for i in range(6)])
-    conn.execute("INSERT INTO sequence(name, created_at) VALUES('20260101_02', 0)")
+    conn.execute("INSERT INTO sequence(name, created_at) VALUES('20260101_0000', 0)")
     sequences.create(conn, 0, 2)
-    assert _names(conn)[1] == "20260101_03"  # rank 2 is taken: next free one
+    assert _names(conn)[1] == "20260101_0000_2"  # name taken: numeric suffix
     sid = sequences.create(conn, 3, 5, name="Aller")["id"]
     assert sequences.split(conn, sid, 4) and _names(conn)[-1] == "Aller (suite)"
