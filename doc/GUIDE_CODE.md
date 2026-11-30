@@ -200,8 +200,9 @@ reste un point de la trace GPS (cap, synchronisation). Réintégrée entre deux 
 revient. `exporter.trash_excluded` déplace les fichiers exclus dans `<dossier>/_exclues/` en renseignant
 `moved_from` : `restore_sources` les remet. `sequences.cut_at` (touche C) : coupe la séquence de la photo, ou, pour
 une photo non classée, crée la séquence sur le bloc non classé qui l'entoure puis la coupe.
-`create_from_unclassified` : une séquence par bloc non classé. Les séquences au nom par défaut « Séquence N » sont
-renumérotées dans l'ordre de la sortie après chaque opération (`renumber_default_names`).
+`create_from_unclassified` : une séquence par bloc non classé. Nom par défaut d'une nouvelle séquence : `YYYYMMDD_HHmm` (date et heure de la
+1re photo, heure de l'appareil ; suffixe `_2`, `_3`… si pris) ; les anciennes « Séquence N » sont
+renumérotées après chaque opération (`renumber_default_names`) et traduites par `seqName`.
 
 ## Création manuelle, visionneuse et carte
 

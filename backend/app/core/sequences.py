@@ -35,12 +35,18 @@ def renumber_default_names(conn) -> None:
             conn.execute("UPDATE sequence SET name=? WHERE id=?", (f"Séquence {i}", r["id"]))
 
 
-def _next_name(conn) -> str:
-    n = conn.execute("SELECT COUNT(*) FROM sequence").fetchone()[0] + 1
+AUTO_NAME = re.compile(r"^\d{8}_\d{4}(_\d+)?$")
+
+
+def _next_name(conn, first_ts: float | None = None) -> str:
+    """YYYYMMDD_HHmm of the first photo (camera clock, as displayed); a numeric suffix if the name is taken."""
+    base = time.strftime("%Y%m%d_%H%M", time.gmtime(first_ts if first_ts is not None else time.time()))
     names = {r[0] for r in conn.execute("SELECT name FROM sequence")}
-    while f"Séquence {n}" in names:
+    name, n = base, 1
+    while name in names:
         n += 1
-    return f"Séquence {n}"
+        name = f"{base}_{n}"
+    return name
 
 
 def _eligible(conn, start_idx: int, end_idx: int, allow_sid=None) -> tuple[list[int], int, list[int]]:
@@ -70,8 +76,12 @@ def create(conn, start_idx: int, end_idx: int, name: str | None = None) -> dict:
         raise SequenceError(f"La plage contient des photos déjà classées ({', '.join(names)})")
     if not ids:
         raise SequenceError("Aucune photo utilisable dans cette plage")
+    first_ts = conn.execute(
+        f"SELECT ts FROM photo WHERE id IN ({','.join('?' * len(ids))}) ORDER BY idx LIMIT 1", ids
+    ).fetchone()[0]
     cur = conn.execute(
-        "INSERT INTO sequence(name, created_at) VALUES(?, ?)", ((name or "").strip() or _next_name(conn), time.time())
+        "INSERT INTO sequence(name, created_at) VALUES(?, ?)",
+        ((name or "").strip() or _next_name(conn, first_ts), time.time()),
     )
     sid = cur.lastrowid
     conn.executemany("UPDATE photo SET sequence_id=? WHERE id=?", [(sid, i) for i in ids])
@@ -127,8 +137,11 @@ def split(conn, sid: int, photo_id: int) -> int:
     first = conn.execute("SELECT MIN(idx) FROM photo WHERE sequence_id=?", (sid,)).fetchone()[0]
     if row["idx"] == first:
         raise SequenceError("Impossible de couper avant la première photo")
-    # default names are renumbered by position; a custom name gets " (suite)"
-    name = _next_name(conn) if DEFAULT_NAME.match(seq["name"]) else f"{seq['name']} (suite)"
+    # a default name gives a new default name; a custom name gets " (suite)"
+    if DEFAULT_NAME.match(seq["name"]) or AUTO_NAME.match(seq["name"]):
+        name = _next_name(conn, conn.execute("SELECT ts FROM photo WHERE id=?", (photo_id,)).fetchone()[0])
+    else:
+        name = f"{seq['name']} (suite)"
     cur = conn.execute(
         "INSERT INTO sequence(name, heading_offset, created_at) VALUES(?, ?, ?)",
         (name, seq["heading_offset"], time.time()),
