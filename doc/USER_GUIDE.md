@@ -486,7 +486,7 @@ viewer (the direction looked at is kept from one photo to another, to compare th
    The last two modes ask for confirmation. Before any change, the original values of the tags are saved in the
    project: **Restore source photos** puts them back, and returns the files to their original location and name.
 3. **Sequences**: ticked by default are those never exported or modified since their last export. *Tick all* to
-   re-export everything.
+   re-export everything. When everything is ticked, the button becomes *Untick all*.
 4. Options: *Panoramax compatibility* (ticked: a heading rounded to 0° is written 0.6°, because Panoramax treats 0 as
    « missing » and would recompute it), *Exclude photos in an uncorrected GPS jump* (ticked: their position is wrong), *Correct the capture time* (offered and ticked when the camera clock is off by a constant amount: the
    export writes `DateTimeOriginal` and `OffsetTimeOriginal` without the shift; the original value is saved and put
