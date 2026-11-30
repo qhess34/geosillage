@@ -167,8 +167,10 @@ test('Lot 3 : un seul endroit « Sens de déplacement et orientation » (toute l
   const ride = page.locator('details[data-section="ride"]')
   await expect(ride).not.toHaveAttribute('open', '')
   await ride.locator('summary').click()
-  await ride.getByLabel('Angle de rotation (°)').fill('180')
-  await ride.getByRole('button', { name: /Tourner de 180°/ }).click()
+  await ride.locator('.bulk-angle[data-kind="yaw"]').getByLabel('Mode').selectOption('rotate')
+  await ride.locator('.bulk-angle[data-kind="yaw"]').getByLabel('Angle (°)').fill('180')
+  await ride.locator('.bulk-angle[data-kind="yaw"]').getByRole('button', { name: 'Appliquer' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: /Appliquer à \d+ photo/ }).click()
   // current photo below, same section
   await pickOnTimeline(page, 0.3)
   await expect(travel.locator('h4', { hasText: 'Cette photo : sens de déplacement' })).toBeVisible()
@@ -279,4 +281,48 @@ test('Orientation : « Tourner » désactivé à 0, remise à 0° et « L’avan
   expect(body.photo_ids).toHaveLength(1)
   expect(body.start_idx).toBeUndefined()
   await expect(page.getByRole('alertdialog')).toHaveCount(0)
+})
+
+test('Réglages en masse : fixer à N° sur la séquence en cours, tourner sur la sélection, Sélection grisée sans plage', async ({ page, request }) => {
+  const pid = await newProject(request, 'Masse')
+  const photoYaw = async (id: number) => (await (await request.get(`/api/projects/${pid}/photos/${id}`)).json()).yaw_offset as number | null
+  const rs = await rows(request, pid)
+  await request.post(`/api/projects/${pid}/headings/yaw`, { data: { all: true, yaw: 10 } })
+  const half = Math.floor(rs.length / 2)
+  for (const [a, b] of [[0, half - 1], [half, rs.length - 1]]) {
+    expect((await request.post(`/api/projects/${pid}/sequences`, { data: { start_idx: a, end_idx: b } })).ok()).toBeTruthy()
+  }
+  const first = (await rows(request, pid)).find((r) => r.sequence_id != null)!
+  await openProject(page, 'Masse')
+  await tab(page, 'Positions et sens').click()
+  const inSeq = (await rows(request, pid)).filter((r) => r.sequence_id === first.sequence_id)
+  await pickOnTimeline(page, (inSeq[Math.floor(inSeq.length / 2)].idx + 0.5) / rs.length) // « en cours » = sequence of the photo shown
+  await page.locator('details[data-section="ride"] summary').click()
+  const orient = page.locator('.bulk-angle[data-kind="yaw"]')
+  // no selection: the scope « Sélection » is disabled
+  await expect(orient.getByRole('option', { name: 'Sélection' })).toBeDisabled()
+  // set to 33° on the current sequence (the one of the photo shown): confirmation with the count and Ctrl+Z
+  await orient.getByLabel('Mode').selectOption('set')
+  await orient.getByLabel('Angle (°)').fill('33')
+  await orient.getByLabel('Portée').selectOption('seq')
+  await orient.getByRole('button', { name: 'Appliquer' }).click()
+  const dlg = page.getByRole('alertdialog')
+  await expect(dlg).toContainText('Ctrl+Z')
+  await dlg.getByRole('button', { name: /Appliquer à \d+ photo/ }).click()
+  await expect.poll(() => photoYaw(first.id)).toBe(33)
+  const other = (await rows(request, pid)).find((r) => r.sequence_id != null && r.sequence_id !== first.sequence_id)
+  if (other) expect(await photoYaw(other.id)).toBe(10) // other sequence untouched
+  // rotate by 7° on a selection of the timeline
+  const cv = page.locator('canvas.timeline')
+  const w = (await cv.boundingBox())!.width
+  const mid = inSeq[Math.floor(inSeq.length / 2)].idx
+  await cv.click({ position: { x: (w * (mid - 3)) / rs.length, y: 30 } })
+  await cv.click({ position: { x: (w * (mid + 4)) / rs.length, y: 30 }, modifiers: ['Shift'] })
+  await expect(orient.getByRole('option', { name: 'Sélection' })).toBeEnabled()
+  await orient.getByLabel('Mode').selectOption('rotate')
+  await orient.getByLabel('Angle (°)').fill('7')
+  await orient.getByLabel('Portée').selectOption('sel')
+  await orient.getByRole('button', { name: 'Appliquer' }).click()
+  await dlg.getByRole('button', { name: /Appliquer à \d+ photo/ }).click()
+  await expect.poll(() => photoYaw(inSeq[Math.floor(inSeq.length / 2)].id)).toBe(40)
 })

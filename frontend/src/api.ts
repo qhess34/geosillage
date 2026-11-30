@@ -421,8 +421,8 @@ export const api = {
   headingSource: (id: string, source: 'track' | 'device') =>
     req<{ undo: UndoState }>('PUT', `/api/projects/${id}/headings/source`, { source }),
   // offset of the computed headings (replaces the previous one, 0 removes it): whole ride or photos start..end
-  headingOffset: (id: string, target: { all: true } | { start_idx: number; end_idx: number }, value: number) =>
-    req<{ changed: number; undo: UndoState }>('POST', `/api/projects/${id}/headings/offset`, { ...target, value }),
+  headingOffset: (id: string, target: { all: true } | { sequence_id: number } | { start_idx: number; end_idx: number }, value: number, add = false) =>
+    req<{ changed: number; undo: UndoState }>('POST', `/api/projects/${id}/headings/offset`, { ...target, value, add }),
   headingRange: (id: string, start_idx: number, end_idx: number, mode: 'offset' | 'set' | 'clear', value = 0) =>
     req<{ changed: number; skipped: number; undo: UndoState }>('POST', `/api/projects/${id}/headings/range`, {
       start_idx,

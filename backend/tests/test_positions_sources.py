@@ -458,3 +458,20 @@ def test_sequence_offsets_move_to_their_photos(project):
         others = {r[0] for r in conn.execute("SELECT heading_offset FROM photo WHERE sequence_id IS NOT ? ", (seqs[0]["id"],))}
         assert offs == {7} and others == {None}
         assert conn.execute("SELECT heading_offset FROM sequence WHERE id=?", (seqs[0]["id"],)).fetchone()[0] == 0
+
+
+def test_heading_offset_rotate_and_sequence_scope(project):
+    """Heading offset: set (default) or rotate (add) on a sequence; undoable."""
+    client, pid, _, seqs = project
+    sid = seqs[0]["id"]
+    r = client.post(f"/api/projects/{pid}/headings/offset", json={"sequence_id": sid, "value": 10}).json()
+    assert r["changed"] > 0
+    r2 = client.post(f"/api/projects/{pid}/headings/offset", json={"sequence_id": sid, "value": 15, "add": True}).json()
+    assert r2["changed"] == r["changed"] and "tourné de +15°" in r2["undo"]["undo"]
+    from app import db
+    with db.open_project(pid) as conn:
+        vals = {v[0] for v in conn.execute("SELECT heading_offset FROM photo WHERE sequence_id=?", (sid,))}
+    assert vals == {25.0}
+    client.post(f"/api/projects/{pid}/undo")
+    with db.open_project(pid) as conn:
+        assert {v[0] for v in conn.execute("SELECT heading_offset FROM photo WHERE sequence_id=?", (sid,))} == {10.0}
