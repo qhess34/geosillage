@@ -49,6 +49,8 @@ export default function ExportTab({ projectId, sequences, jobs, sources, exclude
     setOverrides(new Map())
   }, [stateKey])
   const isTicked = (s: Sequence) => overrides.get(s.id) ?? s.needs_export
+  // Tick all, or untick all once every sequence is ticked
+  const allTicked = sequences.length > 0 && sequences.every(isTicked)
   const tickAll = (v: boolean | null) => setOverrides(v == null ? new Map() : new Map(sequences.map((s) => [s.id, v])))
   const [compat, setCompat] = useState(true)
   const [excludeJumps, setExcludeJumps] = useState(true)
@@ -124,8 +126,8 @@ export default function ExportTab({ projectId, sequences, jobs, sources, exclude
           {sequences.some((s) => !s.needs_export) && (
             <span className="muted">{t('exp.unchangedUnticked')}</span>
           )}
-          <button className="small" onClick={() => tickAll(true)}>
-            {t('exp.tickAll')}
+          <button className="small" onClick={() => tickAll(!allTicked)}>
+            {allTicked ? t('exp.untickAll') : t('exp.tickAll')}
           </button>
           <button className="small" onClick={() => tickAll(null)}>
             {t('exp.tickPending', { n: sequences.filter((s) => s.needs_export).length })}
