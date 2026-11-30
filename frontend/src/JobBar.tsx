@@ -47,8 +47,9 @@ export default function JobBar({ jobs, projectId, projectName }: { jobs: Job[]; 
           const eta = left(j)
           return (
             <span key={j.id} className="job">
-              {jobLabel(j.kind)} : {j.message ?? ''} {j.total ? `${j.done}/${j.total}` : ''}
-              {j.total > 0 && <progress value={j.done} max={j.total} />}
+              {jobLabel(j.kind)}
+              {j.message ? ` : ${j.message}` : ''} {j.total ? `${j.done}/${j.total}` : ''}
+              {j.total > 0 ? <progress value={j.done} max={j.total} /> : <progress aria-label={t('common.working')} />}
               {eta != null && <span className="muted">{t('job.left', { time: fmtLeft(eta) })}</span>}
               <button className="small" onClick={() => api.cancelJob(projectId, j.id)}>
                 {t('common.cancel')}

@@ -132,8 +132,21 @@ def _error(r: httpx.Response, what: str) -> PanoramaxError:
     return PanoramaxError(f"{what} : erreur {r.status_code} de l'instance ({msg})")
 
 
-def _pause(s: float) -> None:
-    time.sleep(s if TRANSPORT is None else 0)
+def _pause(s: float, ctx=None, msg: str | None = None) -> None:
+    """Waits `s` seconds in small steps, so that cancelling the job acts at once; `msg` tells the user why."""
+    if ctx is not None:
+        if msg:
+            ctx.note(msg)
+        ctx.check()
+    end = time.time() + (s if TRANSPORT is None else 0)
+    while (left := end - time.time()) > 0:
+        time.sleep(min(0.25, left))
+        if ctx is not None:
+            ctx.check()
+
+
+def _retry_msg(attempt: int, attempts: int, s: float) -> str:
+    return f"Instance lente : nouvel essai {attempt + 2}/{attempts} dans {int(s)} s"
 
 
 def _delay(attempt: int, r: httpx.Response | None = None) -> float:
@@ -151,7 +164,7 @@ def _net_error(e: httpx.HTTPError) -> str:
     return f"{type(e).__name__} : {str(e)[:150]}"
 
 
-def _request(make, what: str, attempts: int = ATTEMPTS) -> httpx.Response:
+def _request(make, what: str, attempts: int = ATTEMPTS, ctx=None) -> httpx.Response:
     """Runs `make()` (one HTTP request) again after a transient network error or 429/502/503/504.
     Only for idempotent requests: the caller handles a request the server may have received twice."""
     for attempt in range(attempts):
@@ -161,11 +174,13 @@ def _request(make, what: str, attempts: int = ATTEMPTS) -> httpx.Response:
         except httpx.TransportError as e:
             if last:
                 raise PanoramaxError(f"{what} : instance injoignable ({_net_error(e)}) ; relancez la publication : elle reprendra où elle s'est arrêtée") from None
-            _pause(_delay(attempt))
+            d = _delay(attempt)
+            _pause(d, ctx, _retry_msg(attempt, attempts, d))
             continue
         if r.status_code not in RETRY_STATUS or last:
             return r
-        _pause(_delay(attempt, r))
+        d = _delay(attempt, r)
+        _pause(d, ctx, _retry_msg(attempt, attempts, d))
     raise AssertionError("unreachable")
 
 
@@ -293,6 +308,7 @@ def publish(ctx, pid: str, sequence_ids: list[int], visibility: str = "anyone", 
     inst, token = _account()
     for n, sid in enumerate(sequence_ids, 1):
         ctx.check()
+        ctx.progress(0, None, f"({n}/{len(sequence_ids)}) Préparation de la publication", force=True)
         name, items = _export_items(pid, ctx, sid)
         with client(inst, token) as c:
             _publish_one(ctx, pid, c, inst, sid, name, items, visibility, semantics or [], f"({n}/{len(sequence_ids)}) ")
@@ -318,7 +334,7 @@ def _find_upload_set(c: httpx.Client, title: str, since: float) -> str | None | 
     return max(found)[1] if found else None
 
 
-def _create_upload_set(c: httpx.Client, body: dict, name: str) -> str:
+def _create_upload_set(c: httpx.Client, body: dict, name: str, ctx=None) -> str:
     """Creates the upload set, never twice: after an answer lost on the way back, looks for it before asking again."""
     what = f"Création de l'envoi de « {name} »"
     t0, check = time.time(), False
@@ -331,7 +347,8 @@ def _create_upload_set(c: httpx.Client, body: dict, name: str) -> str:
             if found is False:  # unknown: never risk a second upload set
                 if last:
                     raise PanoramaxError(f"{what} : instance injoignable ; relancez la publication")
-                _pause(_delay(attempt))
+                d = _delay(attempt)
+                _pause(d, ctx, _retry_msg(attempt, ATTEMPTS, d))
                 continue
             check = False
         try:
@@ -340,11 +357,13 @@ def _create_upload_set(c: httpx.Client, body: dict, name: str) -> str:
             if last:
                 raise PanoramaxError(f"{what} : instance injoignable ({_net_error(e)}) ; relancez la publication") from None
             check = isinstance(e, AMBIGUOUS)
-            _pause(_delay(attempt))
+            d = _delay(attempt)
+            _pause(d, ctx, _retry_msg(attempt, ATTEMPTS, d))
             continue
         if r.status_code in RETRY_STATUS and not last:
             check = r.status_code in (502, 504)  # a gateway may have passed the request on
-            _pause(_delay(attempt, r))
+            d = _delay(attempt, r)
+            _pause(d, ctx, _retry_msg(attempt, ATTEMPTS, d))
             continue
         if r.status_code >= 400:
             raise _error(r, what)
@@ -361,9 +380,11 @@ def _publish_one(ctx, pid, c: httpx.Client, inst, sid, name, items, visibility, 
     sent: dict[str, str | None] = {}
     if prev:
         us_id, pub_id = prev["upload_set_id"], prev["id"]
-        r = _request(lambda: c.get(f"/api/upload_sets/{us_id}/files"), f"Reprise de l'envoi de « {name} »")
+        ctx.progress(0, len(items), f"{prefix}Reprise de l'envoi de « {name} »", force=True)
+        r = _request(lambda: c.get(f"/api/upload_sets/{us_id}/files"), f"Reprise de l'envoi de « {name} »", ctx=ctx)
         if r.status_code == 200:
             sent = {f["file_name"]: f.get("picture_id") for f in r.json().get("files", [])}
+            ctx.progress(len(sent), len(items), f"{prefix}Reprise de l'envoi de « {name} » ({len(sent)}/{len(items)} déjà reçues)", force=True)
         elif r.status_code == 404:  # upload set gone from the instance: start a new one
             prev = None
         else:
@@ -379,7 +400,8 @@ def _publish_one(ctx, pid, c: httpx.Client, inst, sid, name, items, visibility, 
         }
         if semantics:  # copied by Panoramax onto the sequence
             body["semantics"] = semantics
-        us_id = _create_upload_set(c, body, name)
+        ctx.progress(0, len(items), f"{prefix}Création de l'envoi de « {name} »", force=True)
+        us_id = _create_upload_set(c, body, name, ctx)
         with db.open_project(pid) as conn:
             pub_id = conn.execute(
                 "INSERT INTO publication(sequence_id, instance, upload_set_id, ts, photo_count, state) VALUES(?, ?, ?, ?, ?, 'uploading')",
@@ -389,6 +411,7 @@ def _publish_one(ctx, pid, c: httpx.Client, inst, sid, name, items, visibility, 
     todo = [it for it in items if os.path.basename(it["file"]) not in sent]
     done = len(items) - len(todo)
     errors: list[str] = []
+    ctx.progress(done, len(items), f"{prefix}Envoi de « {name} » sur Panoramax", force=True)
     lock = threading.Lock()  # progress counter
 
     def record(it, picture_id):
@@ -413,7 +436,7 @@ def _publish_one(ctx, pid, c: httpx.Client, inst, sid, name, items, visibility, 
                 return c.post(f"/api/upload_sets/{us_id}/files", files={"file": (fn, fh, "image/jpeg")}, timeout=UPLOAD_TIMEOUT)
 
         try:
-            r = _request(post, "envoi", FILE_ATTEMPTS)
+            r = _request(post, "envoi", FILE_ATTEMPTS, ctx)
         except PanoramaxError:
             return f"{fn} : instance injoignable"
         if r.status_code in (200, 201, 202):
@@ -430,7 +453,7 @@ def _publish_one(ctx, pid, c: httpx.Client, inst, sid, name, items, visibility, 
     with ThreadPoolExecutor(PARALLEL_UPLOADS) as pool:
         failed = [it for it, e in zip(todo, pool.map(send, todo)) if e]
     if failed:  # one more pass over the failed files, once the others are sent
-        _pause(10)
+        _pause(10, ctx, f"{prefix}Nouveau passage sur les fichiers non envoyés")
         errors = [e for e in map(send, failed) if e]
     if errors:
         with db.open_project(pid) as conn:
@@ -440,7 +463,8 @@ def _publish_one(ctx, pid, c: httpx.Client, inst, sid, name, items, visibility, 
             f"l'envoi reprendra où il s'est arrêté, sans renvoyer les fichiers déjà reçus — {errors[0]}"
         )
 
-    r = _request(lambda: c.post(f"/api/upload_sets/{us_id}/complete"), f"Finalisation de « {name} »")
+    ctx.progress(len(items), len(items), f"{prefix}Finalisation de « {name} »", force=True)
+    r = _request(lambda: c.post(f"/api/upload_sets/{us_id}/complete"), f"Finalisation de « {name} »", ctx=ctx)
     if r.status_code >= 400 and r.status_code != 409:
         raise _error(r, f"Finalisation de « {name} »")
     with db.open_project(pid) as conn:
@@ -460,7 +484,7 @@ def _publish_one(ctx, pid, c: httpx.Client, inst, sid, name, items, visibility, 
             if _ready(us):
                 break
         ctx.progress(len(items), len(items), f"{prefix}« {name} » : traitement par Panoramax (floutage…)", force=True)
-        time.sleep(5 if TRANSPORT is None else 0)
+        _pause(5, ctx)
     colls = us.get("associated_collections", [])
     state, msg = "ready", None
     if not _ready(us):
