@@ -547,6 +547,12 @@ def _collection_id(c: httpx.Client, conn, pub) -> str:
     return colls[0]["id"]
 
 
+def _wanted_yaw(yaw_offset) -> float:
+    """Yaw to send: the viewer ignores a yaw of 0 and falls back to the file's PoseHeadingDegrees, so a wanted 0 is NUDGE."""
+    y = round((yaw_offset or 0.0) % 360.0, 2)
+    return NUDGE if min(y, 360.0 - y) < 0.005 else y
+
+
 def _expected(conn, sid: int) -> dict[int, dict]:
     """What the export writes for each photo of the sequence: position, heading (rounded like Panoramax), yaw.
     Flat picture: heading = direction of the camera (heading + yaw), yaw None (never sent)."""
@@ -564,7 +570,7 @@ def _expected(conn, sid: int) -> dict[int, dict]:
             "lat": r["lat"],
             "lon": r["lon"],
             "heading": None if h is None else int(round(writer.heading_value(h, True))) % 360 or 360,
-            "yaw": None if not r["is_360"] else round(r["yaw_offset"] % 360.0, 2) if r["yaw_offset"] is not None else 0.0,
+            "yaw": None if not r["is_360"] else _wanted_yaw(r["yaw_offset"]),
         }
     return out
 
@@ -577,6 +583,8 @@ def _server_values(f: dict) -> dict:
         "lon": lon,
         "heading": p.get("view:azimuth"),
         "yaw": float(p.get("pers:yaw") or 0.0) % 360.0,
+        # orientation stored in the file itself (the viewer falls back to it when pers:yaw is 0)
+        "file_yaw": float((p.get("exif") or {}).get("Xmp.GPano.PoseHeadingDegrees") or 0.0) % 360.0,
         "pitch": float(p.get("pers:pitch") or 0.0),
         "roll": float(p.get("pers:roll") or 0.0),
     }
@@ -593,7 +601,9 @@ def _changes(exp: dict, srv: dict) -> dict:
         return body
     if abs((exp["yaw"] - srv["yaw"] + 180) % 360 - 180) > YAW_TOLERANCE:
         body["yaw"] = exp["yaw"]
-    if exp["yaw"] and (abs(srv["pitch"]) < NUDGE / 2 or abs(srv["roll"]) < NUDGE / 2):
+    elif exp["yaw"] == NUDGE and srv["yaw"] < 0.005 and min(srv["file_yaw"], 360.0 - srv["file_yaw"]) > YAW_TOLERANCE:
+        body["yaw"] = NUDGE  # pers:yaw 0 is ignored by the viewer, which shows the file's non-zero orientation
+    if (exp["yaw"] > NUDGE or "yaw" in body) and (abs(srv["pitch"]) < NUDGE / 2 or abs(srv["roll"]) < NUDGE / 2):
         # the viewer applies a yaw only when pitch and roll are both non-zero
         body.update(pitch=srv["pitch"] or NUDGE, roll=srv["roll"] or NUDGE)
     return body

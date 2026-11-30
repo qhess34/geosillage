@@ -426,7 +426,11 @@ l'arrêt (sinon celle de départ) : la photo gardée d'un arrêt a donc toujours
 **Décalage du sens de déplacement** (ajouté aux caps calculés) : sur **toute la sortie** (onglet *Positions et sens*, *Sens de déplacement et
 orientation* › *Toute la sortie*) ou sur **une série de photos** (sélectionnée sur la timeline, puis clic droit *Décalage du sens de déplacement…*, ou
 *Décaler* dans les outils de la plage de l'onglet *Positions et sens*). La valeur remplace le décalage déjà posé sur ces
-photos ; 0 le retire. Ce réglage ne dépend pas des séquences, qui ne sont qu'un découpage. Sur une plage, aussi
+photos ; 0 le retire. Ce réglage ne dépend pas des séquences, qui ne sont qu'un découpage. Le bloc *Décalage du sens de déplacement* de
+*Sens de déplacement et orientation* › *Toute la sortie* a deux modes : **Fixer à N°** (le décalage ajouté au cap calculé devient
+exactement N° ; le cap lui-même n'est pas fixé ; 0 retire le décalage) et **Tourner de N°** (N° s'ajoute au décalage actuel), et trois portées :
+*Toute la sortie*, *Séquence en cours* (celle de la photo affichée) et *Sélection* (plage de la timeline, grisée sans plage).
+Confirmation avec le nombre de photos ; `Ctrl+Z` annule. Sur une plage, aussi
 *Fixer* (même cap manuel pour toutes) et *Caps calculés*. Les caps manuels ne sont jamais écrasés ; un cap manuel voisin d'une position corrigée est marqué
 « à revoir ».
 
@@ -442,9 +446,11 @@ l'application comme sur Panoramax).
 
 ### Caméra mal orientée sur le casque, ou à l'envers
 
-Champ d'angle et bouton **↻ Tourner de N°** (grisé à 0° : l'angle s'ajoute, 0 ne change rien) :
-- sur toutes les photos de la sortie (onglet *Positions et sens*, *Sens de déplacement et orientation* › *Toute la sortie*, *Montage de la caméra*) ;
-- sur une série de photos sélectionnée : clic droit *Orientation de la caméra…*, ou outils de la plage de l'onglet *Positions et sens*.
+Bloc *Montage de la caméra* (onglet *Positions et sens*, *Sens de déplacement et orientation* › *Toute la sortie*) :
+mode **Tourner de N°** (l'angle s'ajoute à l'orientation actuelle ; grisé à 0°) ou **Fixer à N°** (chaque photo prend exactement N° ;
+N = 0 remet à 0°), portée *Toute la sortie*, *Séquence en cours* (celle de la photo affichée) ou *Sélection* (plage de la
+timeline ; grisée sans plage), avec confirmation (nombre de photos, `Ctrl+Z`).
+Une série de photos : aussi clic droit *Orientation de la caméra…*, ou outils de la plage de l'onglet *Positions et sens*.
 
 Comme le décalage du cap, l'orientation ne dépend pas des séquences.
 
@@ -587,6 +593,9 @@ et **envoyer seulement les différences**, sans republier :
    supprimées de Panoramax (case à cocher, définitif).
 3. **Remettre les valeurs d'avant** renvoie les valeurs qu'avait Panoramax avant le dernier envoi (les photos
    supprimées ne reviennent pas).
+
+Une orientation voulue à 0° est envoyée comme 0,01° : la visionneuse Panoramax ignore un lacet nul et retombe sur
+l'orientation du fichier ; 0,01° sur l'instance compte comme 0 (pas de renvoi). Une photo à 0° sur l'instance dont le fichier a une autre orientation est aussi corrigée.
 
 Cette comparaison existe pour les séquences publiées **par l'application**. Pour des séquences déjà en ligne
 (publiées autrement, ou anciennes), créer un **projet Panoramax** (ci-dessous).
