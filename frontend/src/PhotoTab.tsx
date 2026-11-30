@@ -177,12 +177,8 @@ export default function PhotoTab({ issues, projectId, photo, count, sequences, r
           roll={photo.roll_orig}
           flat={!photo.is_360}
           onView={onView}
-          fixLabel={range ? t('photo.fixRange', { a: range[0] + 1, b: range[1] + 1 }) : t('photo.fix')}
-          onFixYaw={(y) =>
-            api
-              .setYaw(projectId, range ? { start_idx: range[0], end_idx: range[1] } : { photo_ids: [photo.id] }, y)
-              .then((r) => onChanged(r.undo), (e) => onError(e.message))
-          }
+          // only the photo shown, even with a range selected (the range has "Rotate by N°" / "Reset to 0°")
+          onFixYaw={(y) => api.setYaw(projectId, { photo_ids: [photo.id] }, y).then((r) => onChanged(r.undo), (e) => onError(e.message))}
           onResetYaw={() => api.setYaw(projectId, { photo_ids: [photo.id] }, null).then((r) => onChanged(r.undo), (e) => onError(e.message))}
         />
       )}

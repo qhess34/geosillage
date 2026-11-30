@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { api, UndoState } from './api'
+import { ConfirmYaw } from './ProjectDialogs'
 import { t, useLang } from './i18n'
 
 type Target = { photo_ids?: number[]; start_idx?: number; end_idx?: number; sequence_id?: number; all?: boolean }
@@ -30,8 +31,9 @@ export default function YawRotate({
 }) {
   useLang()
   const [angle, setAngle] = useState(loadAngle)
+  const [confirmReset, setConfirmReset] = useState(false)
   const value = Number(angle.replace(',', '.'))
-  const valid = angle.trim() !== '' && Number.isFinite(value) && Math.abs(value) <= 360
+  const valid = angle.trim() !== '' && Number.isFinite(value) && Math.abs(value) <= 360 && value !== 0
   const remember = () => {
     try {
       localStorage.setItem(KEY, angle)
@@ -60,10 +62,16 @@ export default function YawRotate({
           remember()
           api.rotateYaw(projectId, target, value).then((r) => onDone(r.undo), (e) => onError(e.message))
         }}
-        title={t('yaw.title', { what })}
+        title={valid ? t('yaw.title', { what }) : t('yaw.zeroTitle')}
       >
-        {t('yaw.fix')}
+        {valid ? t('yaw.rotate', { n: value }) : t('yaw.rotateNone')}
+      </button>{' '}
+      <button className="small" onClick={() => setConfirmReset(true)} title={t('yaw.resetTitle', { what })}>
+        {t('yaw.reset')}
       </button>
+      {confirmReset && (
+        <ConfirmYaw projectId={projectId} target={target} what={what} onDone={onDone} onError={onError} onCancel={() => setConfirmReset(false)} />
+      )}
     </span>
   )
 }

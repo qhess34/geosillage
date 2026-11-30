@@ -6,6 +6,8 @@ import { SnapScope } from './OsmSnapPanel'
 // Context menu (right click) on the map, the timeline or a sequence
 export type MenuContext = { x: number; y: number; kind: 'photos' | 'sequence'; range?: [number, number]; sequenceId?: number | null }
 export type SnapOpen = { scope: SnapScope; sequenceId: number | null; bounds?: [number, number] }
+export type YawTarget = { photo_ids?: number[]; start_idx?: number; end_idx?: number; sequence_id?: number; all?: boolean }
+export type YawReset = { target: YawTarget; what: string }
 export type ValueDlg = { kind: 'offset' | 'yaw'; range: [number, number] }
 
 export interface MenuDeps {
@@ -18,6 +20,7 @@ export interface MenuDeps {
   openSnap: (s: SnapOpen) => void
   openGpxSnap: (r?: [number, number]) => void
   openValueDlg: (v: ValueDlg) => void
+  confirmYawReset: (c: YawReset) => void
   applyState: (s: SeqState & { done?: string }) => unknown
   clearSelection: () => void
   onError: (m: string) => void
@@ -40,6 +43,11 @@ export function contextMenuItems(ctx: MenuContext | null, d: MenuDeps): { title:
             d.openSnap({ scope: 'sequence', sequenceId: sq.id })
           },
         },
+        {
+          label: t('menu.yawResetSeq'),
+          disabled: !sq,
+          onClick: () => sq && d.confirmYawReset({ target: { sequence_id: sq.id }, what: t('yaw.what.seq', { name: sq.name }) }),
+        },
         ...(gpx && sq ? [{ label: t('menu.snapGpx'), onClick: () => openGpxSnap([sq.start_idx, sq.end_idx]) }] : []),
       ],
     }
@@ -60,6 +68,10 @@ export function contextMenuItems(ctx: MenuContext | null, d: MenuDeps): { title:
       : []),
     { label: t('menu.offset', { these }), onClick: () => d.openValueDlg({ kind: 'offset', range: r }) },
     { label: t('menu.yaw', { these }), onClick: () => d.openValueDlg({ kind: 'yaw', range: r }) },
+    {
+      label: t('menu.yawReset', { these }),
+      onClick: () => d.confirmYawReset({ target: { start_idx: r[0], end_idx: r[1] }, what: t('yaw.what.sel', { n: nSel }) }),
+    },
   ]
   if (!isPnx && photos.slice(r[0], r[1] + 1).every((p) => p.sequence_id == null))
     items.push({
