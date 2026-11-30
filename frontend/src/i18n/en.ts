@@ -4,6 +4,10 @@ import type { Key } from './fr'
 export const en: Record<Key, string> = {
   'common.close': 'Close',
   'common.cancel': 'Cancel',
+  'common.working': 'Working…',
+  'sync.busy': 'Syncing…',
+  'gpx.busy': 'Processing the GPX track…',
+  'gpx.busy.snap': 'Snapping to the GPX…',
   'common.save': 'Save',
   'common.remove': 'Remove',
 

@@ -2,6 +2,10 @@
 export const fr = {
   'common.close': 'Fermer',
   'common.cancel': 'Annuler',
+  'common.working': 'Traitement en cours…',
+  'sync.busy': 'Synchronisation en cours…',
+  'gpx.busy': 'Traitement de la trace GPX…',
+  'gpx.busy.snap': 'Recalage sur le GPX…',
   'common.save': 'Enregistrer',
   'common.remove': 'Retirer',
 

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, Job } from './api'
 import { t, useLang } from './i18n'
+import { useBusy } from './busy'
 
 const JOB_KINDS = ['import', 'thumbnails', 'check_files', 'export', 'publish', 'publish_update'] as const
 const jobLabel = (kind: string) => ((JOB_KINDS as readonly string[]).includes(kind) ? t(`job.kind.${kind}` as 'job.kind.import') : kind)
@@ -12,6 +13,7 @@ const jobState = (s: Job['state']) => t(`job.state.${s}` as 'job.state.done')
 // long job ends while the window is in the background (if the user allowed it)
 export default function JobBar({ jobs, projectId, projectName }: { jobs: Job[]; projectId: string; projectName: string }) {
   useLang()
+  const busyLabel = useBusy()
   const running = jobs.filter((j) => j.state === 'running')
   const last = jobs[0]
   const seen = useRef(new Map<string, { t: number; done: number }>()) // first observation of each job
@@ -61,6 +63,11 @@ export default function JobBar({ jobs, projectId, projectName }: { jobs: Job[]; 
         </span>
       ) : (
         <span className="muted">{t('job.ready')}</span>
+      )}
+      {busyLabel && (
+        <span className="job busy-job">
+          {busyLabel.trim()} <progress aria-label={t('common.working')} />
+        </span>
       )}
       {canNotify && perm === 'default' && (
         <button
