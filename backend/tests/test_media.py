@@ -40,8 +40,10 @@ def test_flat_project_and_refusals(flat_samples, samples):
 def test_360_project_and_mixed_selection(samples, flat_samples, tmp_path):
     mix = tmp_path / "mix"
     mix.mkdir()
-    for src in (next((samples / "100GOPRO").glob("*.JPG")), next((flat_samples / "100GOPRO").glob("*.JPG"))):
-        (mix / src.name).write_bytes(src.read_bytes())
+    # both sample sets name their first picture GSAC0001.JPG: prefix them to avoid a collision
+    for prefix, folder in (("a_", samples), ("b_", flat_samples)):
+        src = sorted((folder / "100GOPRO").glob("*.JPG"))[0]
+        (mix / f"{prefix}{src.name}").write_bytes(src.read_bytes())
     with TestClient(main.app) as client:
         pid = client.post("/api/projects", json={"name": "360"}).json()["id"]
         r = _import(client, pid, mix)
