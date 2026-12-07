@@ -60,6 +60,7 @@ class PhotoMeta:
     pitch: float | None = None  # XMP-GPano pose of the file (read only)
     roll: float | None = None
     error: str | None = None
+    issues: dict | None = None  # what could not be read, {code: detail} (see diagnose)
 
 
 def parse_datetime(value, naive_as_utc=True) -> tuple[float | None, bool]:
@@ -157,3 +158,61 @@ def dump_all(path: str) -> dict:
     )
     data = json.loads(res.stdout or "[{}]")
     return data[0] if data else {}
+
+
+# Raw tags read (only for photos with something missing) to explain why a value could not be read
+DIAG_TAGS = [
+    "-GPS:GPSVersionID", "-GPS:GPSLatitude", "-GPS:GPSLatitudeRef", "-GPS:GPSLongitude", "-GPS:GPSLongitudeRef",
+    "-XMP:GPSLatitude", "-XMP:GPSLongitude", "-XMP-GPano:all",
+]
+
+
+def _raw_tags(paths: list[str]) -> dict[str, dict]:
+    with tempfile.NamedTemporaryFile("w", suffix=".args", encoding="utf-8", delete=True) as args:
+        args.write("\n".join(paths) + "\n")
+        args.flush()
+        cmd = [config.EXIFTOOL, "-json", "-n", "-fast", "-G1", "-a", "-charset", "filename=utf8", *DIAG_TAGS, "-@", args.name]
+        res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    try:
+        return {d["SourceFile"]: d for d in json.loads(res.stdout or "[]")}
+    except json.JSONDecodeError:
+        return {}
+
+
+def _gps_reason(raw: dict, m: PhotoMeta) -> str:
+    """Why no usable position: none (no GPS block), xmp_only (coordinates in XMP only), no_ref (N/S or E/W
+    reference missing), zero (0,0: no fix), partial (a coordinate is missing or unreadable), empty (GPS block
+    without coordinates)."""
+    la, lo = raw.get("GPS:GPSLatitude"), raw.get("GPS:GPSLongitude")
+    if m.lat == 0 and m.lon == 0 or la == 0 and lo == 0:
+        return "zero"
+    if la is None and lo is None:
+        if raw.get("XMP:GPSLatitude") is not None or raw.get("XMP-exif:GPSLatitude") is not None:
+            return "xmp_only"
+        return "empty" if any(k.startswith("GPS:") for k in raw) else "none"
+    if la is None or lo is None:
+        return "partial"
+    if raw.get("GPS:GPSLatitudeRef") is None or raw.get("GPS:GPSLongitudeRef") is None:
+        return "no_ref"
+    return "partial"
+
+
+def diagnose(metas: list[PhotoMeta]) -> None:
+    """Fill `issues` of each photo: {code: detail}. Codes: unreadable (ExifTool message), no_date, no_gps (detail =
+    reason, see _gps_reason), no_gps_time, no_projection. Changes nothing of what was read."""
+    todo = [m for m in metas if not m.error and (m.lat is None or m.lon is None or (m.lat == 0 and m.lon == 0))]
+    raw = _raw_tags([m.path for m in todo]) if todo else {}
+    for m in metas:
+        iss: dict[str, str] = {}
+        if m.error or not m.width:
+            iss["unreadable"] = m.error or "no image size"
+        else:
+            if m.ts is None:
+                iss["no_date"] = ""
+            if m.lat is None or m.lon is None or (m.lat == 0 and m.lon == 0):
+                iss["no_gps"] = _gps_reason(raw.get(m.path, {}), m)
+            if m.gps_ts is None:
+                iss["no_gps_time"] = ""
+            if not m.projection:
+                iss["no_projection"] = ""
+        m.issues = iss
