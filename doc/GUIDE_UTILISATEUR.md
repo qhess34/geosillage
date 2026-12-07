@@ -46,8 +46,7 @@ aux dossiers montés).
 | `/exports` | `EXPORTS_DIR` | exports en mode *Copier* |
 | `/data` | `DATA_DIR` | projets (bases, miniatures) |
 
-**Mise à jour** : `git pull && docker compose up -d --build` — sans `--build`, l'ancienne version continue de
-tourner. Arrêt : `docker compose down` (les projets restent dans `DATA_DIR`).
+Arrêt : `docker compose down` (les projets restent dans `DATA_DIR`).
 
 ### Sans Docker (Linux)
 
@@ -61,6 +60,39 @@ Un projet créé avec Docker s'utilise avec Docker, et un projet créé avec `ru
 photos enregistrés ne sont pas les mêmes).
 
 ---
+
+### Mettre à jour
+
+Les projets (`DATA_DIR`) sont conservés : leur base est migrée automatiquement à la première ouverture dans la nouvelle
+version. Avant une mise à jour, sauvegarder `DATA_DIR` (par défaut `./data`) ; un retour à la version précédente n'est
+pas garanti une fois un projet ouvert avec la nouvelle.
+
+**Avec Docker** :
+
+```sh
+git pull
+docker compose up -d --build
+```
+
+`--build` est nécessaire : sans lui, l'ancienne version continue de tourner. Vérifier : `docker compose ps` (service
+`studio` en cours d'exécution) et `docker compose logs --tail 20` (pas d'erreur au démarrage).
+
+**Sans Docker** :
+
+```sh
+git pull
+.venv/bin/pip install -r backend/requirements.txt   # dépendances Python
+(cd frontend && npm ci && npm run build)            # interface
+./run.sh
+```
+
+`run.sh` ne réinstalle pas les dépendances et ne reconstruit pas l'interface lorsque `.venv` et `frontend/dist` existent
+déjà : après un `git pull`, lancer les deux commandes intermédiaires, puis `./run.sh`.
+
+Si l'interface semble ancienne après la mise à jour, vider le cache du navigateur ou forcer le rechargement (Ctrl+F5).
+
+Les nouveautés se trouvent dans l'historique des commits : `git log --oneline` ou
+<https://github.com/qhess34/geosillage/commits/main>.
 
 ## 2. Projets
 
