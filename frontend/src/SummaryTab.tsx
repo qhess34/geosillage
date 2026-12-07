@@ -1,12 +1,38 @@
 import { api, Project } from './api'
 import { fmtDistance, fmtDuration, fmtShift, fmtTime } from './format'
 import { t, useLang } from './i18n'
+import type { Key } from './i18n/fr'
 
 // Orange rows are links to the matching list (points to check of a step, excluded photos) when there is one
 export interface SummaryLinks {
   gps: (() => void) | null
   dups: (() => void) | null
   excluded: (() => void) | null
+}
+
+function ReadIssues({ p, onPhoto }: { p: Project; onPhoto?: (id: number) => void }) {
+  const list = p.summary.read_issues ?? []
+  if (!list.length) return null
+  return (
+    <div className="read-issues" data-testid="read-issues">
+      <h3>{t('ri.title')}</h3>
+      {list.map((g) => (
+        <details key={g.code + g.detail} className="warn-text">
+          <summary>{t(`ri.${g.code}${g.code === 'no_gps' ? '.' + g.detail : ''}` as Key, { n: g.count, d: g.detail })}</summary>
+          <ul className="small-text">
+            {g.photos.map((ph) => (
+              <li key={ph.id}>
+                <button className="link small-text" onClick={() => onPhoto?.(ph.id)} title={t('ri.photos')}>
+                  {ph.idx + 1} · {ph.filename}
+                </button>
+              </li>
+            ))}
+            {g.count > g.photos.length && <li className="muted">{t('ri.more', { n: g.count - g.photos.length })}</li>}
+          </ul>
+        </details>
+      ))}
+    </div>
+  )
 }
 
 function Summary({ p, onSettings, links }: { p: Project; onSettings?: () => void; links?: SummaryLinks }) {
@@ -89,7 +115,9 @@ export default function SummaryTab({
   onRefresh,
   onSettings,
   links,
+  onPhoto,
 }: {
+  onPhoto?: (id: number) => void
   links?: SummaryLinks
   onSettings?: () => void
   projectId: string
@@ -102,6 +130,7 @@ export default function SummaryTab({
     <>
       {isPnx && <p className="muted small-text">{t('sum.pnxHidden')}</p>}
       <Summary p={project} onSettings={onSettings} links={links} />
+      <ReadIssues p={project} onPhoto={onPhoto} />
       <div className="row wrap">
         {!isPnx && (
           <button className="small" onClick={() => api.checkFiles(projectId).then(onRefresh)} title={t('sum.checkFiles')}>

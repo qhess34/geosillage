@@ -1,6 +1,7 @@
 """Recursive photo import: scan, quick hash, batch EXIF reading, analysis, then thumbnails."""
 
 import hashlib
+import json
 import os
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -117,6 +118,7 @@ def import_paths(ctx: jobs.JobContext, roots: list[str], hint: str | None = None
     def process(batch):
         ctx.check()
         metas = reader.read_batch(batch)
+        reader.diagnose(metas)
         rows = []
         for m in metas:
             try:
@@ -130,6 +132,7 @@ def import_paths(ctx: jobs.JobContext, roots: list[str], hint: str | None = None
                     m.path, os.path.basename(m.path), size, mtime, qh, m.ts, m.ts_text, m.gps_ts,
                     m.lat, m.lon, m.alt, m.heading, m.heading_ref, m.gps_track, m.gps_dop,
                     m.make, m.model, m.width, m.height, m.projection, int(is_360), flags, m.pitch, m.roll,
+                    json.dumps(m.issues) if m.issues else None,
                 )
             )
         return metas, rows
@@ -152,8 +155,8 @@ def import_paths(ctx: jobs.JobContext, roots: list[str], hint: str | None = None
                 conn.executemany(
                     """INSERT OR IGNORE INTO photo(path, filename, size, mtime, qhash, ts, ts_text, gps_ts,
                        lat_orig, lon_orig, alt, heading_exif, heading_ref, gps_track, gps_dop,
-                       make, model, width, height, projection, is_360, flags, pitch_orig, roll_orig)
-                       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                       make, model, width, height, projection, is_360, flags, pitch_orig, roll_orig, read_issues)
+                       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                     rows,
                 )
             has = conn.execute("SELECT 1 FROM photo LIMIT 1").fetchone()

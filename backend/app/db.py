@@ -198,6 +198,11 @@ MIGRATIONS = [
     INSERT OR IGNORE INTO meta(key, value)
         SELECT 'media', CASE WHEN SUM(is_360) > 0 THEN '"360"' ELSE '"flat"' END FROM photo HAVING COUNT(*) > 0;
     """,
+    """
+    -- Why a value could not be read at import: JSON {code: detail} (unreadable, no_date, no_gps, no_gps_time,
+    -- no_projection). Informative only, never edited.
+    ALTER TABLE photo ADD COLUMN read_issues TEXT;
+    """,
 ]
 
 # Position flags that no longer apply once the user has set a corrected position

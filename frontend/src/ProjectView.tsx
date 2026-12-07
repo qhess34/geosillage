@@ -706,6 +706,11 @@ export default function ProjectView({ projectId, onBack }: { projectId: string; 
           {error} <span className="muted">(cliquer pour fermer)</span>
         </div>
       )}
+      {project.summary.all_no_gps && !isPnx && (
+        <div className="error banner" role="alert" data-testid="no-gps-banner" onClick={() => setTab('summary')}>
+          {t('ri.allNoGps')}
+        </div>
+      )}
       <main className="main" style={{ gridTemplateColumns: `1fr 6px ${panelWidth}px` }}>
         <div className="center">
           <div className="map-area">
@@ -958,7 +963,7 @@ export default function ProjectView({ projectId, onBack }: { projectId: string; 
                 }}
                 projectId={projectId}
                 project={project}
-                isPnx={isPnx} onRefresh={refresh} onSettings={() => setShowSettings(true)} />
+                isPnx={isPnx} onRefresh={refresh} onSettings={() => setShowSettings(true)} onPhoto={setSelected} />
             )}
           </div>
         </aside>

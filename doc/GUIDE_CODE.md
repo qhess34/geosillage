@@ -599,3 +599,5 @@ manuelles gardées).
 
 Mesures (4 cœurs, photos 1024×512 simulées) : import de 5 002 photos en 7,7 s (EXIF + analyse), 12 s avec les
 miniatures ; ré-analyse 0,05 s ; export de 4 955 photos (2 séquences, copie + EXIF + relecture) en 19 s. À refaire sur de vraies photos GoPro MAX (5,6K, ~5 Mo).
+
+- **Raisons de lecture** : `exif/reader.diagnose` (2ᵉ appel ExifTool `-G1 -a`, seulement pour les photos sans position) remplit `PhotoMeta.issues` ; stocké dans `photo.read_issues` (JSON `{code: détail}`, non éditable, informatif), groupé par `analysis.read_issues` dans `summary` (`read_issues`, `all_no_gps`) ; affiché par `SummaryTab` (`ReadIssues`) et le bandeau de `ProjectView` ; GPX sans référence d'heure (`shift_from == none`) : avertissement dans `Gpx.tsx`.
