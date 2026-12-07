@@ -43,8 +43,7 @@ mounted folders).
 | `/exports` | `EXPORTS_DIR` | exports in *Copy* mode |
 | `/data` | `DATA_DIR` | projects (databases, thumbnails) |
 
-**Update**: `git pull && docker compose up -d --build` — without `--build`, the old version keeps running. Stop:
-`docker compose down` (projects stay in `DATA_DIR`).
+Stop: `docker compose down` (projects stay in `DATA_DIR`).
 
 ### Without Docker (Linux)
 
@@ -58,6 +57,39 @@ A project created with Docker is used with Docker, and a project created with `r
 paths saved in the project are not the same).
 
 ---
+
+### Updating
+
+Projects (`DATA_DIR`) are kept: their database is migrated automatically the first time a project is opened in the new
+version. Before an update, back up `DATA_DIR` (default `./data`); going back to the previous version is not guaranteed
+once a project has been opened with the new one.
+
+**With Docker**:
+
+```sh
+git pull
+docker compose up -d --build
+```
+
+`--build` is required: without it, the old version keeps running. Check with `docker compose ps` (service `studio`
+running) and `docker compose logs --tail 20` (no error at startup).
+
+**Without Docker**:
+
+```sh
+git pull
+.venv/bin/pip install -r backend/requirements.txt   # Python dependencies
+(cd frontend && npm ci && npm run build)            # interface
+./run.sh
+```
+
+`run.sh` does not reinstall the dependencies or rebuild the interface when `.venv` and `frontend/dist` already exist:
+after a `git pull`, run the two intermediate commands, then `./run.sh`.
+
+If the interface looks old after the update, clear the browser cache or force a reload (Ctrl+F5).
+
+What's new is in the commit history: `git log --oneline`, or
+<https://github.com/qhess34/geosillage/commits/main>.
 
 ## 2. Projects
 
