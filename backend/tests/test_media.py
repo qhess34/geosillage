@@ -74,7 +74,8 @@ def test_2_1_without_xmp_needs_confirmation(tmp_path):
 
 def test_migration_gives_existing_projects_their_type(tmp_path):
     conn = db._connect(tmp_path / "old.sqlite")
-    for i in range(len(db.MIGRATIONS) - 1):
+    media = next(i for i, m in enumerate(db.MIGRATIONS) if "SELECT 'media'" in m)
+    for i in range(media):
         conn.executescript("BEGIN;" + db.MIGRATIONS[i] + f"; PRAGMA user_version={i + 1}; COMMIT;")
     conn.execute("INSERT INTO photo(path, filename, size, mtime, is_360) VALUES('a', 'a', 0, 0, 1)")
     db.migrate(conn)

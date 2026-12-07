@@ -100,6 +100,12 @@ reads the EXIF then creates the thumbnails in the background: the map is usable 
 | gap | hole of more than 10 s in the shooting (pause, battery change) |
 | unreadable / missing | damaged file, or moved since the import (*Check the files*) |
 
+Below the table, **Reading the pictures** explains what could not be read, with the reason and the list of pictures
+concerned (click a name to open it): unreadable file (ExifTool message), no capture date, no GPS position (no GPS tag
+in the file · GPS block without latitude/longitude · no N/S or E/W reference · position 0,0 · coordinates in XMP
+only), no GPS time, no 360° projection (XMP-GPano tags missing). If no picture has a position, a red banner appears
+as soon as the project opens. Files are never modified.
+
 ![Import tab (figures)](images/en/09-bilan.webp)
 *Import tab: figures and anomalies of the ride (highlighted), file check. The whole-ride settings are in the *Positions and direction* tab (*Direction of travel and orientation*).*
 
@@ -255,7 +261,9 @@ taken. You measure this delay once and apply it to the whole ride.
 timestamped). The application shows the number of points, the length, the period, the photos covered, and the
 **time offset** detected between the photo time (the camera's local time) and the UTC time of the GPX — from the
 camera positions, otherwise from the GPS time of the photos; *Edit* to correct it (in hours). The sync then places
-each photo on the GPX at its time + the offset set below (a few seconds of clock difference). The radio buttons
+each photo on the GPX at its time + the offset set below (a few seconds of clock difference). If the camera has neither
+position nor GPS time, the offset cannot be detected: a warning asks you to enter it (*Edit*, camera local time minus
+UTC, e.g. +2 h in summer in France) instead of silently assuming 0. The radio buttons
 go back to the camera GPS; *Remove the GPX* forgets it (the positions already applied stay).
 
 1. Choose a satellite background (in France: *IGN Ortho satellite*).
@@ -635,6 +643,10 @@ the orientation Panoramax can read, the [pan360-fixexif](https://github.com/qhes
 ---
 
 ## 11. FAQ
+
+**My pictures have no GPS.** Open the *Import* tab, *Reading the pictures*: the reason is given. If the file has no GPS
+tag at all, copy the pictures straight from the SD card (some software or messaging apps remove them). Otherwise
+import a GPX track in the *Sync* tab and enter the time difference.
 
 **I excluded hundreds of photos by mistake.** `Ctrl+Z` includes them again at once (excluding a range is a single
 operation). It happened with a range selected on the timeline by accident; a confirmation is now asked.

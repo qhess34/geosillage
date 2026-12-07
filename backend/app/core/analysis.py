@@ -1,5 +1,6 @@
 """Chronological ordering and anomaly detection on imported photos."""
 
+import json
 from dataclasses import dataclass
 
 from .. import db
@@ -91,6 +92,35 @@ def run(conn) -> None:
         )
 
 
+LIST_MAX = 100  # photos listed per kind of reading problem
+
+
+def read_issues(conn) -> list[dict]:
+    """Why values could not be read at import, grouped: [{code, detail, count, photos: [{id, idx, filename}]}].
+    `no_projection` only matters for 360° projects."""
+    is360 = db.get_meta(conn, "media") == "360"
+    groups: dict[tuple[str, str], list] = {}
+    for r in conn.execute("SELECT id, idx, filename, read_issues FROM photo WHERE read_issues IS NOT NULL ORDER BY idx"):
+        try:
+            iss = json.loads(r["read_issues"])
+        except ValueError:
+            continue
+        for code, detail in iss.items():
+            if code == "no_projection" and not is360:
+                continue
+            groups.setdefault((code, detail if code in ("no_gps", "unreadable") else ""), []).append(r)
+    order = ["unreadable", "no_date", "no_gps", "no_gps_time", "no_projection"]
+    return [
+        {
+            "code": code,
+            "detail": detail,
+            "count": len(rows),
+            "photos": [{"id": r["id"], "idx": r["idx"], "filename": r["filename"]} for r in rows[:LIST_MAX]],
+        }
+        for (code, detail), rows in sorted(groups.items(), key=lambda kv: (order.index(kv[0][0]), -len(kv[1])))
+    ]
+
+
 def summary(conn) -> dict:
     """Import report."""
     c = lambda sql, *a: conn.execute(sql, a).fetchone()[0]  # noqa: E731
@@ -114,7 +144,11 @@ def summary(conn) -> dict:
     median = round(steps[len(steps) // 2], 2) if steps else None  # median interval between photos (s)
     stop_photos = sum(i["count"] for i in quality.check(conn) if i["kind"] == "stop") if total else 0
     gap = db.get_settings(conn)["gap_seconds"]
+    issues = read_issues(conn)
+    no_gps = flag(db.NO_GPS)
     return {
+        "read_issues": issues,
+        "all_no_gps": bool(total - flag(db.UNREADABLE) > 0 and no_gps >= total - flag(db.UNREADABLE)),
         "median_interval_s": median,
         "interval_warning": bool(
             (median is not None and median > gap / 2) or (total and stop_photos > 0.2 * total)
@@ -122,7 +156,7 @@ def summary(conn) -> dict:
         "clock": clock.detect(conn),
         "total": total,
         "geolocated": c("SELECT COUNT(*) FROM photo WHERE flags & ? = 0", db.NO_GPS | db.INVALID_COORD),
-        "no_gps": flag(db.NO_GPS),
+        "no_gps": no_gps,
         "no_date": flag(db.NO_DATE),
         "duplicates": flag(db.DUPLICATE),
         "invalid_coords": flag(db.INVALID_COORD),

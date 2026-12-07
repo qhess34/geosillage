@@ -105,6 +105,12 @@ Onglet **Import** (statistiques de la sortie) : nombre de photos, période, anom
 | illisible / introuvable | fichier abîmé, ou déplacé depuis l'import (*Vérifier les fichiers*) |
 
 
+Sous le tableau, **Lecture des photos** explique ce qui n'a pas pu être lu, avec la raison et la liste des photos
+concernées (cliquer sur un nom ouvre la photo) : fichier illisible (message d'ExifTool), pas de date de prise de vue,
+pas de position GPS (aucune balise GPS dans le fichier · bloc GPS sans latitude/longitude · sans référence N/S ou E/O ·
+position 0,0 · coordonnées seulement en XMP), pas d'heure GPS, pas de projection 360° (balises XMP-GPano absentes).
+Si aucune photo n'a de position, un bandeau rouge s'affiche dès l'ouverture du projet. Les fichiers ne sont jamais modifiés.
+
 ![Onglet Import (statistiques)](images/09-bilan.webp)
 *Onglet *Import* : statistiques et anomalies de la sortie (surlignées), vérification des fichiers. Les réglages de toute la sortie sont dans l'onglet *Positions et sens* (*Sens de déplacement et orientation*).*
 
@@ -271,7 +277,9 @@ fichier (il doit être horodaté). L'application affiche le nombre de points, la
 couvertes, et le **décalage horaire** détecté entre l'heure des photos (heure locale de la caméra) et l'heure UTC du
 GPX — d'après les positions de la caméra, sinon l'heure GPS des photos ; *Modifier* pour le corriger (en heures). La
 synchro place alors chaque photo sur le GPX à son heure + le décalage réglé ci-dessous (quelques secondes d'écart
-d'horloge). Les boutons radio repassent au GPS de la caméra ; *Retirer le GPX* l'oublie (les positions déjà
+d'horloge). Si la caméra n'a ni position ni heure GPS, le décalage ne peut pas être détecté : un avertissement
+demande de le saisir (*Modifier*, heure locale de la caméra moins UTC, ex. +2 h en été en France) au lieu de
+supposer 0. Les boutons radio repassent au GPS de la caméra ; *Retirer le GPX* l'oublie (les positions déjà
 appliquées restent).
 
 1. Choisir un fond satellite (en France : *Satellite IGN Ortho*).
@@ -669,6 +677,10 @@ fichiers.
 ---
 
 ## 11. Questions fréquentes
+
+**Mes photos n'ont pas de GPS.** Ouvrir l'onglet *Import*, section *Lecture des photos* : la raison est indiquée. Si le
+fichier ne contient aucune balise GPS, copiez les photos directement depuis la carte SD (certains logiciels ou
+messageries les retirent). Sinon, importez une trace GPX dans l'onglet *Synchro* et saisissez le décalage horaire.
 
 **J'ai exclu des centaines de photos sans le vouloir.** `Ctrl+Z` les réintègre d'un coup (une exclusion de plage
 est une seule opération). C'est arrivé avec une plage sélectionnée sans le vouloir sur la timeline ; une

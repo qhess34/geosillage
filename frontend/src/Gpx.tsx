@@ -143,6 +143,7 @@ export function GpxSection({
           <div className={gpx.covered < gpx.photos ? 'warn-text' : ''}>
             {t('gpx.covered', { n: gpx.covered, total: gpx.photos, warn: gpx.covered === 0 ? t('gpx.coveredWarn') : '' })}
           </div>
+          {gpx.shift_from === 'none' && <div className="warn-text" data-testid="gpx-shift-unknown">{t('gpx.shiftUnknown')}</div>}
           <div>
             {t('gpx.shift')}{' '}
             {shiftEdit == null ? (

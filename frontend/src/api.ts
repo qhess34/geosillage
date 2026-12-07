@@ -44,7 +44,16 @@ export interface ClockCheck {
   stuck: number // photos whose GPS time did not move
 }
 
+export interface ReadIssue {
+  code: 'unreadable' | 'no_date' | 'no_gps' | 'no_gps_time' | 'no_projection'
+  detail: string
+  count: number
+  photos: { id: number; idx: number; filename: string }[]
+}
+
 export interface Summary {
+  read_issues: ReadIssue[] // why some values could not be read at import
+  all_no_gps: boolean // no readable picture has a position
   total: number
   geolocated: number
   no_gps: number
