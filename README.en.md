@@ -16,28 +16,6 @@ from them and the corrections, and export produces copies. On explicit request (
 edit the EXIF of the source photos, either in place or by moving them into one folder per sequence; the original values
 are then saved and “Restore source photos” puts them back.
 
-## Progress
-
-| Phase | Content | Status |
-|---|---|---|
-| 1 | GoPro MAX study / Panoramax API, architecture ([doc/ETUDE_PHASE1.md](doc/ETUDE_PHASE1.md), in French) | ✅ |
-| 2a | Projects, recursive import, batch EXIF reading, import summary, anomalies, thumbnails in the background, map | ✅ |
-| 2c | Sequences (range, suggested split, cut, merge, limits), timeline, undo/redo, shortcuts | ✅ |
-| 2d (partial) | Heading: automatic computation, manual, by range, offset over the whole ride or a series of photos; **export of one folder per sequence with corrected EXIF** | ✅ |
-| 2b | 360° viewer (Photo Sphere Viewer), direction of travel for a helmet camera | ✅ |
-| 2d | GPS correction: drag on the map, typing, placing a photo without GPS, offset and moving along the track over a range; export as a copy, by moving the sources, or in place; restoring the sources | ✅ |
-| 2e | Photos without position: list per gap, neighbours on the map, interpolation, attachment to the sequence | ✅ |
-| 3 (addition) | Sync by stretches (“From this photo”); automatic checks on GitHub | ✅ |
-| 3 (partial) | **GPS delay**: synchronisation by dragging a photo along the track on the satellite view, calibration points, applied to the ride / sequence / range; zoomable viewer | ✅ |
-| 3 | Snapping a selection onto OSM ways (stretches, choice of the way if ambiguous, preview) | ✅ |
-| 3 (remaining) | GPX import: reference track for the sync (time offset detected) and snapping a range onto the GPX line | ✅ |
-| 4 | Panoramax publishing per sequence (“Publish” button of each exported sequence, Export and send tab, login by validation link, attributes: travel mode and free attributes, resuming an interrupted upload) | ✅ |
-| 4 (continued) | Panoramax project: correcting sequences already published (chosen from your account), sending only the differences, rollback | ✅ |
-| Quality | Points to check before publishing (stops, large gaps, GPS accuracy, headings): Summary and timeline | ✅ |
-| Interface | Step bar (import, sync, duplicates and stops, GPS correction, sequences, export, send): status and direct access | ✅ |
-| Interface | Compare the photos of a stop, N / Shift+N, selection badge, legend, timeline hover, state restoration, confirmations in the page, end-of-task notifications, grouped buttons | ✅ |
-| Quality | Interface tests (Playwright, `e2e/`) in the automatic GitHub checks | ✅ |
-
 ## Documentation
 
 | For | Document |
@@ -85,7 +63,7 @@ Inside the application, the mounted folders appear as follows:
   do not exist, Docker creates them as root and the application stops with an explicit message (`docker compose logs`).
 - The paths stored in a project are those seen by the container (`/photos/…`): a project created with Docker is used
   with Docker (and the other way round for `run.sh`).
-- Update: `git pull && docker compose up -d --build`. Stop: `docker compose down` (projects remain in `DATA_DIR`).
+- Update: see [Updating](doc/USER_GUIDE.md#updating). Stop: `docker compose down` (projects remain in `DATA_DIR`).
 
 ## Installation without Docker (Linux)
 
