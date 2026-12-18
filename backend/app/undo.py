@@ -17,6 +17,12 @@ PHOTO_COLS = ["sequence_id", "rank", "heading_manual", "lat", "lon", "pos_method
 SEQ_COLS = ["id", "name", "heading_offset", "created_at", "modified_at"]
 # project-wide choices journaled with the edits (meta keys; absent = default)
 META_KEYS = ["heading_source", "ignored_issues"]
+# meta keys that change what is exported (the others, e.g. ignored alerts, do not mark sequences « à réexporter »)
+EXPORT_META = {"heading_source"}
+
+
+def _export_meta_changed(before: dict, after: dict) -> bool:
+    return any(before.get(k) != after.get(k) for k in EXPORT_META)
 MAX_OPS = 200
 
 
@@ -54,7 +60,8 @@ def undoable(conn, label: str):
         }
         if before_m != after_m:
             data.update(meta_before=before_m, meta_after=after_m)
-            touch_all(conn)  # e.g. the heading source: every heading may change
+            if _export_meta_changed(before_m, after_m):
+                touch_all(conn)  # e.g. the heading source: every heading may change
         touch(conn, affected_sequences(data))
         conn.execute("DELETE FROM op_log WHERE undone = 1")  # a new edit clears the redo stack
         conn.execute("INSERT INTO op_log(ts, label, data) VALUES(?, ?, ?)", (time.time(), label, json.dumps(data)))
@@ -103,7 +110,8 @@ def _apply(conn, data: dict, side: str) -> None:
                 conn.execute("DELETE FROM meta WHERE key=?", (key,))
             else:
                 db.set_meta(conn, key, v)
-        touch_all(conn)
+        if _export_meta_changed(data.get("meta_before") or {}, data.get("meta_after") or {}):
+            touch_all(conn)
     touch(conn, affected_sequences(data))  # undone / redone content differs from what may have been exported
 
 

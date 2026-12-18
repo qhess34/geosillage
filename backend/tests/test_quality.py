@@ -154,3 +154,23 @@ def test_ignored_alerts_are_stored_listed_and_undoable(project):  # noqa: F811
     assert not [i for i in client.get(q).json() if i["kind"] == "heading"]
     kept = [i for i in client.get(q, params={"ignored": 1}).json() if i["kind"] == "heading"]
     assert len(kept) == 1 and kept[0]["ignored"] is True
+
+
+def test_ignoring_alerts_does_not_mark_sequences_modified(project):  # noqa: F811
+    """Ignored alerts change nothing that is exported: sequences stay as they were (undo / redo included), unlike
+    the heading source."""
+    client, pid, _, _ = project
+
+    def stamps():
+        with db.open_project(pid) as conn:
+            return conn.execute("SELECT id, modified_at FROM sequence ORDER BY id").fetchall()
+
+    before = [tuple(r) for r in stamps()]
+    assert before
+    url = f"/api/projects/{pid}/quality/ignored"
+    client.post(url, json={"keys": ["stop:1-2-3"]})
+    client.post(f"/api/projects/{pid}/undo")
+    client.post(f"/api/projects/{pid}/redo")
+    assert [tuple(r) for r in stamps()] == before
+    client.put(f"/api/projects/{pid}/headings/source", json={"source": "device"})
+    assert [tuple(r) for r in stamps()] != before
