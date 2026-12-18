@@ -124,3 +124,33 @@ def test_thresholds_are_project_settings(project):  # noqa: F811
     assert "Input should" not in msg and "stop_min" not in msg  # in French, with the user's names
     assert "nombre de photos d'un arrêt : au moins 2" in msg and "précision GPS (DOP) : au plus 50" in msg and "grand écart (m) : nombre attendu" in msg
     assert "écart de cap (°) : au plus 180" in msg and "180.0" not in msg
+
+
+def test_ignored_alerts_are_stored_listed_and_undoable(project):  # noqa: F811
+    """Ignored alerts (keys built by the interface) are kept in the project, journaled, and the headings kept by the
+    user can be listed again with ?ignored=1."""
+    client, pid, _, _ = project
+    _clean(pid)
+    url = f"/api/projects/{pid}/quality/ignored"
+    assert client.get(url).json() == {"keys": []}
+    r = client.post(url, json={"keys": ["spacing:1-2-2", "stop:3-9-7"]}).json()
+    assert r["keys"] == ["spacing:1-2-2", "stop:3-9-7"] and r["undo"]["undo"] == "Alerte ignorée"
+    client.post(url, json={"keys": ["spacing:1-2-2"]})  # twice: once
+    assert client.get(url).json()["keys"] == ["spacing:1-2-2", "stop:3-9-7"]
+    assert client.post(url, json={"keys": ["spacing:1-2-2"], "ignore": False}).json()["keys"] == ["stop:3-9-7"]
+    client.post(f"/api/projects/{pid}/undo")  # Ctrl+Z: ignored again
+    assert client.get(url).json()["keys"] == ["spacing:1-2-2", "stop:3-9-7"]
+    client.post(f"/api/projects/{pid}/undo")
+    client.post(f"/api/projects/{pid}/undo")
+    assert client.get(url).json()["keys"] == []
+    # a kept heading is listed apart, not among the points to check
+    ps = [r for r in rows_of(pid) if not r["flags"]]
+    target = ps[40]["id"]
+    with db.open_project(pid) as conn:
+        auto = conn.execute("SELECT heading_auto FROM photo WHERE id=?", (target,)).fetchone()[0]
+    client.put(f"/api/projects/{pid}/photos/{target}/heading", json={"value": (auto + 170) % 360})
+    client.post(f"/api/projects/{pid}/quality/ignore-headings", json={"photo_ids": [target]})
+    q = f"/api/projects/{pid}/quality"
+    assert not [i for i in client.get(q).json() if i["kind"] == "heading"]
+    kept = [i for i in client.get(q, params={"ignored": 1}).json() if i["kind"] == "heading"]
+    assert len(kept) == 1 and kept[0]["ignored"] is True

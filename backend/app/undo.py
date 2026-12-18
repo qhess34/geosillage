@@ -16,7 +16,7 @@ from . import db, i18n
 PHOTO_COLS = ["sequence_id", "rank", "heading_manual", "lat", "lon", "pos_method", "time_offset", "excluded", "yaw_offset", "heading_offset", "heading_kept"]
 SEQ_COLS = ["id", "name", "heading_offset", "created_at", "modified_at"]
 # project-wide choices journaled with the edits (meta keys; absent = default)
-META_KEYS = ["heading_source"]
+META_KEYS = ["heading_source", "ignored_issues"]
 MAX_OPS = 200
 
 

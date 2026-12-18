@@ -553,6 +553,11 @@ Mécanisme maison, sans dépendance, dans `frontend/src/i18n/` : `fr.ts` (réfé
 
 ## Points à vérifier (contrôle qualité)
 
+Alertes ignorées : clés `type:id première-id dernière-nombre` (`issues.issueKey`) dans `meta.ignored_issues` (liste JSON, dans
+`undo.META_KEYS` donc annulable et visible dans l'Historique), `GET/POST …/quality/ignored` ; les messages du Bilan utilisent
+`read:…` / `interval:…`. Les caps gardés restent sur `heading_kept` (`GET …/quality?ignored=1` les renvoie avec `ignored: true`).
+`useIssues` sépare `checkPoints` (compteurs, N) et `ignoredIssues` ; `issues.IGNORABLE` exclut `missing` et `unclassified`.
+
 `core/quality.py`, `GET /api/projects/{id}/quality` : calcul à la demande, rien n'est écrit ni modifié (le choix
 de la photo à garder dans un arrêt revient à l'utilisateur). Seule exception : « Ignorer » un cap à vérifier (`POST …/quality/ignore-headings`) copie le cap
 manuel dans `photo.heading_kept` (colonne éditable de `undo.PHOTO_COLS`, annulable) ; le point n'est plus signalé tant
