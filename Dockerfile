@@ -11,7 +11,7 @@ RUN npm run build
 # 2. Exécution : Python + ExifTool (Ubuntu 24.04 : ExifTool 12.76, la version utilisée par les tests)
 FROM ubuntu:24.04
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends python3 python3-venv libimage-exiftool-perl \
+    && apt-get install -y --no-install-recommends python3 python3-venv libimage-exiftool-perl libjpeg-turbo-progs \
     && rm -rf /var/lib/apt/lists/*
 RUN python3 -m venv /opt/venv
 ENV PATH=/opt/venv/bin:$PATH

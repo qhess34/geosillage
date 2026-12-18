@@ -4,3 +4,4 @@ pillow>=11.1
 pyproj>=3.6
 piexif>=1.1.3
 httpx>=0.27
+numpy>=2.0

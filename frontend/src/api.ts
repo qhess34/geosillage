@@ -99,6 +99,23 @@ export interface Project {
   jobs: Job[]
 }
 
+// Nadir (#80): blur or logo on the bottom pole, applied by an export in copy mode
+export type NadirMode = 'none' | 'blur' | 'logo'
+export interface NadirDefaults {
+  nadir_mode: NadirMode
+  nadir_size: number
+}
+export interface NadirInfo {
+  available: boolean // jpegtran found
+  logo: boolean
+  defaults: NadirDefaults
+}
+// settings holds numbers, except nadir_mode
+export const nadirOf = (p: Project): NadirDefaults => {
+  const s = p.settings as unknown as Partial<NadirDefaults>
+  return { nadir_mode: s.nadir_mode ?? 'none', nadir_size: s.nadir_size ?? 25 }
+}
+
 export interface SourcesState {
   modified: number
   moved: number
@@ -370,8 +387,8 @@ async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
   const res = await fetch(url, {
     method,
     // the server translates its messages according to Accept-Language
-    headers: { 'Accept-Language': getLang(), ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+    headers: { 'Accept-Language': getLang(), ...(body instanceof Blob ? { 'Content-Type': body.type } : body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+    body: body instanceof Blob ? body : body !== undefined ? JSON.stringify(body) : undefined,
   })
   if (!res.ok) {
     let msg = `${res.status} ${res.statusText}`
@@ -392,6 +409,12 @@ export const api = {
   deleteProject: (id: string) => req<void>('DELETE', `/api/projects/${id}`),
   project: (id: string) => req<Project>('GET', `/api/projects/${id}`),
   updateProject: (id: string, body: object) => req<Project>('PATCH', `/api/projects/${id}`, body),
+  nadir: () => req<NadirInfo>('GET', '/api/nadir'),
+  setNadirDefaults: (d: NadirDefaults) => req<NadirDefaults>('PUT', '/api/nadir/defaults', d),
+  uploadNadirLogo: (f: Blob) => req<void>('PUT', '/api/nadir/logo', f),
+  deleteNadirLogo: () => req<void>('DELETE', '/api/nadir/logo'),
+  nadirPreviewUrl: (pid: string, d: NadirDefaults, photo: number | null, v: number) =>
+    `/api/projects/${pid}/nadir/preview?mode=${d.nadir_mode}&size=${d.nadir_size}${photo != null ? `&photo=${photo}` : ''}&v=${v}`,
   importCheck: (id: string, paths: string[], media?: '360' | 'flat') =>
     req<{ media: '360' | 'flat' | 'mixed' | null; ask: boolean }>('POST', `/api/projects/${id}/import/check`, { paths, media }),
   importPaths: (id: string, paths: string[], media?: '360' | 'flat') =>

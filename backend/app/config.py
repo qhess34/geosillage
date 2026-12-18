@@ -30,6 +30,9 @@ DEFAULT_SETTINGS = {
     "spacing_m": 25.0,  # long spacing between two consecutive photos
     "dop_max": 5.0,  # imprecise GPS fix above this dilution of precision
     "heading_diff": 90.0,  # manual heading this far from the computed one
+    # Nadir (#80, nadir.py): none / blur / logo, radius of the covered disc in degrees
+    "nadir_mode": "none",
+    "nadir_size": 25.0,
 }
 
 

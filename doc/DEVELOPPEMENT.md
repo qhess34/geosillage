@@ -31,7 +31,8 @@ navigateur (React 18 + TypeScript, Vite)          un seul processus local, 127.0
 ## 2. Installer l'environnement
 
 Prérequis : Python ≥ 3.11, Node.js ≥ 20 (22 dans l'image Docker), ExifTool (`libimage-exiftool-perl` ; les tests
-sont faits avec la 12.76).
+sont faits avec la 12.76), jpegtran (`libjpeg-turbo-progs` : floutage / logo au nadir, désactivés sans lui ; les tests
+du nadir sont alors ignorés).
 
 ```sh
 python3 -m venv .venv && .venv/bin/pip install -r backend/requirements-dev.txt

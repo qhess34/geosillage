@@ -994,6 +994,7 @@ export default function ProjectView({ projectId, onBack }: { projectId: string; 
       {showSettings && (
         <SettingsDialog
           project={project}
+          photoId={selected}
           overlay={overlay}
           onOverlay={setOverlay}
           custom={custom}
@@ -1010,6 +1011,7 @@ export default function ProjectView({ projectId, onBack }: { projectId: string; 
             lastPhotosKey.current = ''
             refresh()
           }}
+          onNadirSaved={() => api.project(projectId).then(setProject, () => undefined)}
           onQualitySaved={() => {
             api.project(projectId).then(setProject, () => undefined)
             api.quality(projectId).then(setQuality, (e) => setError(e.message))
