@@ -136,6 +136,7 @@ export interface QualityIssue {
   count: number
   detail: string
   meters?: number
+  ignored?: boolean // heading kept by the user
 }
 
 // Lot of consecutive photos synchronised with the same offset (null: not synchronised)
@@ -527,7 +528,11 @@ export const api = {
     body: { start_idx: number; end_idx: number; segments: { start_idx: number; end_idx: number; way_id: number }[]; keep_manual: boolean },
   ) => req<{ moved: number; skipped: number; undo: UndoState }>('POST', `/api/projects/${id}/osm/snap/apply`, body),
   // blocks of photos without a position, with the positioned photos before / after them
-  quality: (id: string) => req<QualityIssue[]>('GET', `/api/projects/${id}/quality`),
+  quality: (id: string) => req<QualityIssue[]>('GET', `/api/projects/${id}/quality?ignored=1`),
+  // alerts ignored by the user (keys built by issues.issueKey), undoable
+  ignoredIssues: (id: string) => req<{ keys: string[] }>('GET', `/api/projects/${id}/quality/ignored`),
+  setIgnoredIssues: (id: string, keys: string[], ignore = true) =>
+    req<{ keys: string[]; undo: UndoState }>('POST', `/api/projects/${id}/quality/ignored`, { keys, ignore }),
   // headings to check that are right (computed heading wrong, GPS lost): no longer reported while unchanged
   ignoreHeadings: (id: string, photo_ids: number[], ignore = true) =>
     req<{ changed: number; issues: QualityIssue[]; undo: UndoState }>('POST', `/api/projects/${id}/quality/ignore-headings`, { photo_ids, ignore }),
