@@ -28,7 +28,7 @@ jobs:
           cache: pip
           cache-dependency-path: backend/requirements*.txt
       - name: ExifTool
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libimage-exiftool-perl && exiftool -ver
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libimage-exiftool-perl libjpeg-turbo-progs && exiftool -ver && command -v jpegtran
       - run: pip install -r backend/requirements-dev.txt
       - name: pytest
         working-directory: backend
@@ -74,7 +74,7 @@ jobs:
             frontend/package-lock.json
             e2e/package-lock.json
       - name: ExifTool
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libimage-exiftool-perl
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libimage-exiftool-perl libjpeg-turbo-progs
       - run: pip install -r backend/requirements-dev.txt
       - name: Interface construite (servie par le backend)
         working-directory: frontend

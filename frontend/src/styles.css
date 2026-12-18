@@ -1756,3 +1756,8 @@ a.button-link:hover {
 .history-list li.undone {
   opacity: 0.5;
 }
+
+/* Nadir settings (#80) */
+fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; }
+.nadir-preview { display: block; width: 240px; height: 240px; border-radius: 50%; margin: 0.5rem 0; background: #444; }
+.nadir-logo { height: 40px; max-width: 120px; object-fit: contain; background: repeating-conic-gradient(#ccc 0 25%, #fff 0 50%) 0 0 / 12px 12px; }

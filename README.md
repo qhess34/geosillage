@@ -69,10 +69,10 @@ Dans l'application, les dossiers montés apparaissent ainsi :
 
 ## Installation sans Docker (Linux)
 
-Prérequis : Python ≥ 3.11, Node.js ≥ 20, ExifTool.
+Prérequis : Python ≥ 3.11, Node.js ≥ 20, ExifTool, jpegtran (floutage / logo au nadir).
 
 ```sh
-sudo apt install libimage-exiftool-perl
+sudo apt install libimage-exiftool-perl libjpeg-turbo-progs
 ./run.sh          # 1re fois : crée .venv, construit l'interface ; puis http://127.0.0.1:8765
 ```
 

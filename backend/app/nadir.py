@@ -1,0 +1,298 @@
+"""Blur or logo at the nadir of 360° equirectangular photos (#80), inserted without recompressing the rest.
+
+The nadir is the bottom pole of the image (straight under the camera, where the pole or helmet is), not the true
+nadir corrected for pitch. Only a bottom band, aligned on JPEG MCU rows, is decoded, edited and re-encoded with the
+source's quantization tables and subsampling; `jpegtran -drop` puts it back: every MCU above the band keeps its DCT
+coefficients and every APP segment (EXIF, XMP, GPMF, MPF) is copied as is. Nothing here writes outside a temporary
+folder: `render` returns the new file's bytes.
+"""
+
+import functools
+import io
+import json
+import math
+import os
+import shutil
+import struct
+import subprocess
+import tempfile
+from pathlib import Path
+
+import numpy as np
+from PIL import Image, ImageFilter, JpegImagePlugin
+
+from . import config
+
+MODES = ("none", "blur", "logo")
+DEFAULTS = {"nadir_mode": "none", "nadir_size": 25.0}  # size: radius of the covered disc, degrees from the nadir
+SIZE_MIN, SIZE_MAX = 5.0, 45.0
+FEATHER = 4.0  # degrees of soft edge outside the disc
+LOGO_MAX_BYTES = 10_000_000
+LOGO_MAX_PX = 2048
+
+
+class NadirError(Exception):
+    """Message in French (translated by i18n.tr at the API)."""
+
+
+@functools.lru_cache(maxsize=1)
+def jpegtran() -> str | None:
+    return os.environ.get("PSS_JPEGTRAN") or shutil.which("jpegtran")
+
+
+def available() -> bool:
+    return jpegtran() is not None
+
+
+# ------------------------------------------------------------------ global defaults and logo (DATA_DIR only)
+def _defaults_path() -> Path:
+    return config.DATA_DIR / "defaults.json"
+
+
+def logo_path() -> Path:
+    return config.DATA_DIR / "nadir_logo.png"
+
+
+def get_defaults() -> dict:
+    try:
+        d = json.loads(_defaults_path().read_text())
+    except (OSError, ValueError):
+        d = {}
+    return {k: d.get(k, v) for k, v in DEFAULTS.items()}
+
+
+def set_defaults(values: dict) -> dict:
+    d = {**get_defaults(), **{k: v for k, v in values.items() if k in DEFAULTS}}
+    config.DATA_DIR.mkdir(parents=True, exist_ok=True)
+    _defaults_path().write_text(json.dumps(d))
+    return d
+
+
+def save_logo(data: bytes) -> None:
+    """Validate a PNG and store it, re-encoded (RGBA, at most LOGO_MAX_PX), as the single logo."""
+    if len(data) > LOGO_MAX_BYTES:
+        raise NadirError("Logo trop lourd (10 Mo au plus)")
+    try:
+        im = Image.open(io.BytesIO(data))
+        if im.format != "PNG":
+            raise NadirError("Le logo doit être une image PNG")
+        im = im.convert("RGBA")
+    except NadirError:
+        raise
+    except Exception:
+        raise NadirError("Le logo doit être une image PNG") from None
+    im.thumbnail((LOGO_MAX_PX, LOGO_MAX_PX))
+    p = logo_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_suffix(".tmp")
+    im.save(tmp, "PNG")
+    tmp.replace(p)
+
+
+# ------------------------------------------------------------------ geometry
+def _bilinear(img, sx, sy, wrapx=False):
+    h, w = img.shape[:2]
+    x0 = np.floor(sx).astype(np.int64)
+    y0 = np.floor(sy).astype(np.int64)
+    fx = (sx - x0)[..., None].astype(np.float32)
+    fy = (sy - y0)[..., None].astype(np.float32)
+
+    def g(xi, yi):
+        xi = xi % w if wrapx else np.clip(xi, 0, w - 1)
+        return img[np.clip(yi, 0, h - 1), xi]
+
+    return (g(x0, y0) * (1 - fx) + g(x0 + 1, y0) * fx) * (1 - fy) + (g(x0, y0 + 1) * (1 - fx) + g(x0 + 1, y0 + 1) * fx) * fy
+
+
+class Geo:
+    """Bottom band (Hb rows from Y0) <-> azimuthal equidistant view centred on the bottom pole (N x N)."""
+
+    def __init__(self, W: int, H: int, band_deg: float, align: int = 1):
+        self.W, self.H = W, H
+        self.Hb = min(H, int(math.ceil(band_deg / 180 * H / align) * align))
+        self.Y0 = H - self.Hb
+        self.deg_b = self.Hb / H * 180
+        self.s = H / 180.0  # pixels per degree (vertical scale of the equirectangular image)
+        self.N = 2 * int(math.ceil(self.deg_b * self.s)) + 4
+        self.c = (self.N - 1) / 2
+
+    def band_theta_phi(self):
+        y = np.arange(self.Y0, self.H, dtype=np.float32)[:, None] + 0.5
+        th = (self.H - y) / self.H * 180
+        ph = (np.arange(self.W, dtype=np.float32)[None, :] + 0.5) / self.W * 360
+        return np.broadcast_to(th, (self.Hb, self.W)), np.broadcast_to(ph, (self.Hb, self.W))
+
+    def az_theta_phi(self):
+        v, u = np.mgrid[0 : self.N, 0 : self.N].astype(np.float32)
+        du, dv = u - self.c, v - self.c
+        return np.hypot(du, dv) / self.s, np.degrees(np.arctan2(du, -dv)) % 360
+
+    def band_to_az(self, band):
+        th, ph = self.az_theta_phi()
+        return _bilinear(band, ph / 360 * self.W - 0.5, (self.H - th / 180 * self.H) - 0.5 - self.Y0, wrapx=True)
+
+    def az_to_band(self, layer):
+        th, ph = self.band_theta_phi()
+        r = th * self.s
+        a = np.radians(ph)
+        return _bilinear(layer, self.c + r * np.sin(a), self.c - r * np.cos(a))
+
+
+def _smoothstep(x):
+    x = np.clip(x, 0, 1)
+    return x * x * (3 - 2 * x)
+
+
+def _circ_gauss(a, sigma):
+    n = a.shape[0]
+    k = np.fft.rfftfreq(n)
+    return np.fft.irfft(np.fft.rfft(a, axis=0) * np.exp(-2 * (np.pi * sigma * k) ** 2)[:, None], n, axis=0)
+
+
+# ------------------------------------------------------------------ layers (premultiplied RGB + alpha, N x N)
+def _blur_layer(geo: Geo, band, R: float, ring=4.0, sigma_deg=1.5, strength=0.18):
+    """Street View-like blur: mean colour of a ring [R, R+ring] per azimuth, stretched towards the centre."""
+    th, _ = geo.band_theta_phi()
+    rows = (th[:, 0] >= R) & (th[:, 0] <= R + ring)
+    c = band[rows].mean(0) if rows.any() else band[:1].mean(0)
+    c = _circ_gauss(c, sigma_deg / 360 * geo.W).astype(np.float32)
+    m = c.mean(0)
+    tha, pha = geo.az_theta_phi()
+    f = pha / 360 * geo.W - 0.5
+    i0 = np.floor(f).astype(np.int64)
+    fr = (f - i0)[..., None]
+    ca = c[i0 % geo.W] * (1 - fr) + c[(i0 + 1) % geo.W] * fr
+    t = np.clip(tha / R, 0, 1)[..., None]
+    fill = m + (ca - m) * t**1.3
+    fill = np.asarray(Image.fromarray(np.clip(fill, 0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(strength * R * geo.s)), np.float32)
+    w = 1 - _smoothstep((tha - R) / FEATHER)
+    return np.dstack([fill * w[..., None], w]).astype(np.float32)
+
+
+def _logo_layer(geo: Geo, logo: Path, R: float):
+    """The logo, its longer side spanning the diameter of the disc, centred on the nadir."""
+    L = Image.open(logo).convert("RGBA")
+    px = max(1, int(2 * R * geo.s))
+    k = px / max(L.width, L.height)
+    L = L.resize((max(1, round(L.width * k)), max(1, round(L.height * k))), Image.LANCZOS)
+    canvas = Image.new("RGBA", (geo.N, geo.N), (0, 0, 0, 0))
+    canvas.alpha_composite(L, (int(geo.c - L.width / 2), int(geo.c - L.height / 2)))
+    a = np.asarray(canvas, np.float32) / 255
+    return np.dstack([a[..., :3] * 255 * a[..., 3:], a[..., 3:]]).astype(np.float32)
+
+
+def _band_deg(mode: str, R: float) -> float:
+    return (R * math.sqrt(2) if mode == "logo" else R + FEATHER) + 2
+
+
+def _layer(geo: Geo, band, mode: str, R: float, logo: Path | None):
+    if mode == "blur":
+        return _blur_layer(geo, band, R)
+    if logo is None or not Path(logo).is_file():
+        raise NadirError("Aucun logo : choisissez une image PNG dans les réglages")
+    return _logo_layer(geo, logo, R)
+
+
+def _check(mode: str, size: float) -> None:
+    if mode not in ("blur", "logo"):
+        raise NadirError("Mode de nadir inconnu")
+    if not SIZE_MIN <= size <= SIZE_MAX:
+        raise NadirError("Taille du nadir hors limites")
+
+
+# ------------------------------------------------------------------ JPEG without recompression
+def app_segments(b: bytes) -> list[bytes]:
+    """APPn segments (EXIF, XMP, GPMF, MPF...) before the image data, in order."""
+    i, out = 2, []
+    while i + 4 <= len(b) and b[i] == 0xFF and b[i + 1] != 0xDA:
+        n = struct.unpack(">H", b[i + 2 : i + 4])[0]
+        if 0xE0 <= b[i + 1] <= 0xEF:
+            out.append(b[i : i + 2 + n])
+        i += 2 + n
+    return out
+
+
+def _run(cmd: list[str]) -> bytes:
+    r = subprocess.run(cmd, capture_output=True)
+    if r.returncode != 0:
+        raise NadirError("jpegtran a échoué : " + r.stderr.decode(errors="replace").strip()[:200])
+    return r.stdout
+
+
+def render(src: Path, mode: str, size: float, logo: Path | None = None) -> bytes:
+    """New JPEG bytes of `src` with the nadir covered; only the bottom MCU rows differ."""
+    _check(mode, size)
+    if not available():
+        raise NadirError("jpegtran introuvable (paquet libjpeg-turbo-progs) : nadir indisponible")
+    with Image.open(src) as im:
+        if im.format != "JPEG":
+            raise NadirError("Pas une image JPEG")
+        W, H = im.size
+        qt = im.quantization
+        sub = JpegImagePlugin.get_sampling(im)
+    mcu = 16 if sub == 2 else 8  # 4:2:0 -> 16 rows per MCU
+    if H % mcu:
+        raise NadirError(f"Hauteur de l'image ({H} px) non multiple de {mcu} : nadir impossible sans recompression")
+    geo = Geo(W, H, _band_deg(mode, size), mcu)
+    raw = _run([jpegtran(), "-copy", "none", "-crop", f"{W}x{geo.Hb}+0+{geo.Y0}", str(src)])
+    band = np.asarray(Image.open(io.BytesIO(raw)).convert("RGB"), np.float32)
+    if band.shape[:2] != (geo.Hb, W):
+        raise NadirError("Découpe de la bande du nadir inattendue")
+    lb = geo.az_to_band(_layer(geo, band, mode, size, logo))
+    new = np.clip(lb[..., :3] + band * (1 - lb[..., 3:]) + 0.5, 0, 255).astype(np.uint8)
+    with tempfile.TemporaryDirectory(prefix="pss-nadir-") as d:
+        bp = Path(d) / "band.jpg"
+        Image.fromarray(new).save(bp, "JPEG", qtables=qt, subsampling=sub)  # same tables, same subsampling
+        out = _run([jpegtran(), "-copy", "all", "-drop", f"+0+{geo.Y0}", str(bp), str(src)])
+    if app_segments(out) != app_segments(Path(src).read_bytes()):  # never lose a tag
+        raise NadirError("jpegtran a modifié les métadonnées : nadir non appliqué")
+    return out
+
+
+# ------------------------------------------------------------------ preview
+@functools.lru_cache(maxsize=1)
+def sample_image() -> bytes:
+    """Synthetic 360° picture (road, grass, sky, dark camera pole at the nadir) for the preview without photos."""
+    W, H = 2048, 1024
+    t = (np.arange(H, dtype=np.float32)[:, None] + 0.5) / H * np.pi
+    p = (np.arange(W, dtype=np.float32)[None, :] + 0.5) / W * 2 * np.pi
+    th = np.pi - t
+    r = 2.0 * np.tan(np.clip(th, 0, 1.5))
+    gx, gy = r * np.cos(p), r * np.sin(p)
+    n = np.sin(gx * 3.1) * np.sin(gy * 2.3) + 0.5 * np.sin(gx * 9 + gy * 7)
+    road = (np.abs(gy) < 1.2)[..., None]
+    ground = np.where(road, np.dstack([75 + 12 * n] * 3), np.dstack([70 + 10 * n, 110 + 18 * n, 50 + 8 * n]))
+    lat = np.broadcast_to(np.pi / 2 - t, (H, W))
+    sky = np.dstack([100 + 110 * (1 - lat / 1.57), 155 + 80 * (1 - lat / 1.57), np.full((H, W), 230.0)])
+    img = np.where((t > np.pi / 2)[..., None], ground, sky)
+    deg = np.broadcast_to(np.degrees(th), (H, W))
+    pole = np.clip((10 - deg) / 1.5, 0, 1) + np.clip((2.5 - np.abs(deg * np.sin(p - 1.57))) / 0.6, 0, 1) * (deg < 22) * (np.cos(p - 1.57) > 0)
+    pole = np.clip(pole, 0, 1)[..., None]
+    img = img * (1 - pole) + np.array([30, 30, 33]) * pole
+    buf = io.BytesIO()
+    Image.fromarray(np.clip(img, 0, 255).astype(np.uint8)).save(buf, "JPEG", quality=90, subsampling=2)
+    return buf.getvalue()
+
+
+def preview(src: Path | bytes | None, mode: str, size: float, logo: Path | None = None, px: int = 360) -> bytes:
+    """JPEG of the view looking down (nadir at the centre), with the blur or logo, from a reduced decoding."""
+    if mode != "none":
+        _check(mode, size)
+    im = Image.open(src if isinstance(src, Path) else io.BytesIO(src or sample_image()))
+    if isinstance(src, Path):
+        im.draft("RGB", (im.width // 4, im.height // 4))  # fast reduced JPEG decoding
+    im = im.convert("RGB")
+    W, H = im.size
+    geo = Geo(W, H, min(90.0, _band_deg("logo", size) * 1.3))
+    band = np.asarray(im.crop((0, geo.Y0, W, H)), np.float32)
+    az = geo.band_to_az(band)
+    if mode != "none":
+        layer = _layer(geo, band, mode, size, logo)
+        az = layer[..., :3] + az * (1 - layer[..., 3:])
+    out = Image.fromarray(np.clip(az + 0.5, 0, 255).astype(np.uint8))
+    rad = int(geo.deg_b * geo.s)
+    ctr = int(geo.c)
+    out = out.crop((ctr - rad, ctr - rad, ctr + rad, ctr + rad)).resize((px, px), Image.LANCZOS)
+    buf = io.BytesIO()
+    out.save(buf, "JPEG", quality=85)
+    return buf.getvalue()
