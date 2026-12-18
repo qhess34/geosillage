@@ -1,6 +1,7 @@
 """Nadir blur / logo (#80): only the bottom MCU rows change, APP segments kept, settings and preview API."""
 
 import hashlib
+import json
 import io
 import struct
 import subprocess
@@ -93,3 +94,53 @@ def test_settings_defaults_logo_and_preview(tmp_path, samples):
         r = c.get(f"/api/projects/{pid}/nadir/preview?mode=none&size=25")
         assert r.status_code == 200
         assert c.delete("/api/nadir/logo").status_code == 204 and not nadir.logo_path().exists()
+
+
+def _export(c, pid, out):
+    from .test_import import wait_jobs
+
+    props = c.get(f"/api/projects/{pid}/sequences/proposals").json()
+    c.post(f"/api/projects/{pid}/sequences/bulk", json={"segments": [[p["start_idx"], p["end_idx"]] for p in props[:1]]})
+    c.post(f"/api/projects/{pid}/export", json={"out_dir": str(out), "panoramax_compat": True})
+    j = wait_jobs(c, pid)[0]
+    assert j["state"] == "done", j["message"]
+    return json.loads(next(out.glob("*/.pss-export.json")).read_text())["report"]
+
+
+def test_export_copy_covers_the_nadir(samples, tmp_path, monkeypatch):
+    from .test_import import wait_jobs
+
+    with TestClient(main.app) as c:
+        pid = c.post("/api/projects", json={"name": "E"}).json()["id"]
+        c.post(f"/api/projects/{pid}/import", json={"paths": [str(samples)]})
+        wait_jobs(c, pid)
+        c.patch(f"/api/projects/{pid}", json={"settings": {"nadir_mode": "blur", "nadir_size": 20}})
+        rep = _export(c, pid, tmp_path / "out")
+        assert rep["nadir"] == "blur" and rep["nadir_applied"] == rep["count"] > 0 and rep["problems"] == {}
+        f = sorted((tmp_path / "out").glob("*/0001_*"))[0]
+        src = next(samples.rglob(f.name.split("_", 1)[1]))
+        geo = nadir.Geo(512, 256, nadir._band_deg("blur", 20), 16)
+        assert _crop(f.read_bytes(), 512, geo.Y0, tmp_path) == _crop(src.read_bytes(), 512, geo.Y0, tmp_path)
+        assert f.read_bytes() != src.read_bytes()
+
+        # jpegtran fails: the photo is copied without the nadir and the problem is reported
+        def boom(*a):
+            raise nadir.NadirError("jpegtran a échoué : test")
+
+        monkeypatch.setattr(nadir, "render", boom)
+        rep = _export(c, pid, tmp_path / "out2")
+        assert rep["nadir_applied"] == 0 and rep["problems"] == {} and len(rep["nadir_failed"]) == rep["count"]
+        assert all(v == "jpegtran a échoué : test" for v in rep["nadir_failed"].values())
+        f = sorted((tmp_path / "out2").glob("*/0001_*"))[0]
+        assert _crop(f.read_bytes(), 512, 256, tmp_path) == _crop(src.read_bytes(), 512, 256, tmp_path)  # same image
+
+
+def test_nadir_only_in_copy_mode(tmp_path):
+    from app import db, exporter
+
+    pid = db.create_project("M", meta={"settings": {"nadir_mode": "blur"}})
+    with db.open_project(pid) as conn:
+        assert exporter._nadir_config(conn, "copy")[0] == "blur"
+        assert exporter._nadir_config(conn, "move") is None and exporter._nadir_config(conn, "in_place") is None
+        db.set_meta(conn, "kind", "panoramax")
+        assert exporter._nadir_config(conn, "copy") is None

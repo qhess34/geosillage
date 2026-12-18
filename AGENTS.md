@@ -34,6 +34,7 @@ Interface : `frontend/src/ProjectView.tsx` (écran principal) + `shortcuts.ts`, 
 | Points à vérifier, arrêts | `core/quality.py`, `core/analysis.py` | `issues.ts`, `IssuesPanel` (liste en tête de l'onglet-étape), `StopRangeEditor` (`test_quality`, e2e `issues`) |
 | Réglages | `config.DEFAULT_SETTINGS`, `main.SettingsIn` | `SettingsDialog` |
 | Export, EXIF | `exporter.py`, `exif/` | `ExportTab` (`test_export`) |
+| Nadir (floutage / logo) | `nadir.py`, `exporter._nadir_config` | `SettingsDialog` (`NadirSettings`), `ExportTab` (`test_nadir`, e2e `nadir`) |
 | Publication / projet Panoramax | `panoramax.py`, `routes_publish.py` | `Publication`, `PublishTab`, `SendTab`, `PublishedEdit` (`test_publish`) |
 | Carte, fonds, surcouche | — | `PhotoMap`, `basemaps.ts`, `panoramaxLayer.ts`, `MapLegend` |
 

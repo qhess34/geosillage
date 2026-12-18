@@ -3,7 +3,7 @@
 Fonctionnement interne. Pour commencer : [DEVELOPPEMENT.md](DEVELOPPEMENT.md) (installation, vérifications,
 recettes) et [AGENTS.md](../AGENTS.md) (règles).
 
-**Sommaire** : [Vue d'ensemble](#vue-densemble) · [Docker](#docker) · [Données](#données) · [Flux d'import](#flux-dimport) · [Séquences et annuler/rétablir](#séquences-et-annulerrétablir) · [Cap](#cap) · [Recalage sur les voies OpenStreetMap](#recalage-sur-les-voies-openstreetmap) · [Trace GPX](#trace-gpx) · [Positions](#positions) · [Exclusion, découpe en un geste](#exclusion-découpe-en-un-geste) · [Création manuelle, visionneuse et carte](#création-manuelle-visionneuse-et-carte) · [Orientation (caméra sur casque, caméra à l'envers)](#orientation-caméra-sur-casque-caméra-à-lenvers) · [Retard GPS (synchronisation temporelle)](#retard-gps-synchronisation-temporelle) · [Photos GoPro MAX réelles : balises](#photos-gopro-max-réelles--balises) · [Surcouche Panoramax](#surcouche-panoramax) · [Publication Panoramax](#publication-panoramax) · [Séquences déjà publiées (corrections)](#séquences-déjà-publiées-corrections) · [Projets Panoramax (séquences déjà publiées)](#projets-panoramax-séquences-déjà-publiées) · [Réexport](#réexport) · [Export](#export) · [Détection des sauts GPS](#détection-des-sauts-gps) · [Barre d'étapes](#barre-détapes) · [Confort de l'interface](#confort-de-linterface) · [Points à vérifier (contrôle qualité)](#points-à-vérifier-contrôle-qualité) · [Pièges connus](#pièges-connus) · [Tests](#tests)
+**Sommaire** : [Vue d'ensemble](#vue-densemble) · [Docker](#docker) · [Données](#données) · [Flux d'import](#flux-dimport) · [Séquences et annuler/rétablir](#séquences-et-annulerrétablir) · [Cap](#cap) · [Recalage sur les voies OpenStreetMap](#recalage-sur-les-voies-openstreetmap) · [Trace GPX](#trace-gpx) · [Positions](#positions) · [Exclusion, découpe en un geste](#exclusion-découpe-en-un-geste) · [Création manuelle, visionneuse et carte](#création-manuelle-visionneuse-et-carte) · [Orientation (caméra sur casque, caméra à l'envers)](#orientation-caméra-sur-casque-caméra-à-lenvers) · [Retard GPS (synchronisation temporelle)](#retard-gps-synchronisation-temporelle) · [Photos GoPro MAX réelles : balises](#photos-gopro-max-réelles--balises) · [Surcouche Panoramax](#surcouche-panoramax) · [Publication Panoramax](#publication-panoramax) · [Séquences déjà publiées (corrections)](#séquences-déjà-publiées-corrections) · [Projets Panoramax (séquences déjà publiées)](#projets-panoramax-séquences-déjà-publiées) · [Réexport](#réexport) · [Export](#export) · [Nadir (floutage ou logo)](#nadir-floutage-ou-logo) · [Détection des sauts GPS](#détection-des-sauts-gps) · [Barre d'étapes](#barre-détapes) · [Confort de l'interface](#confort-de-linterface) · [Points à vérifier (contrôle qualité)](#points-à-vérifier-contrôle-qualité) · [Pièges connus](#pièges-connus) · [Tests](#tests)
 
 ## Vue d'ensemble
 
@@ -443,7 +443,7 @@ réencodées depuis la valeur décimale : identiques à ~1e-9° près, pas au bi
 `exporter.run` : vérifie d'abord que chaque dossier cible est absent, vide, ou un export précédent du même projet
 (marqueur `.pss-export.json`, dont seuls les fichiers listés sont supprimés) ; refuse un dossier d'export situé dans
 un dossier source (les copies seraient ré-importées). Puis par lots de 200 en parallèle : copie
-(`.tmp` puis renommage), écriture ExifTool (`writer.write_batch`, un seul processus par lot avec `-execute`),
+(`.tmp` puis renommage ; nadir éventuel, § « Nadir »), écriture ExifTool (`writer.write_batch`, un seul processus par lot avec `-execute`),
 relecture et comparaison des valeurs. Le test `test_export.py` vérifie aussi que les données image (après le
 marqueur SOS) sont identiques à l'original : pas de recompression.
 
@@ -466,6 +466,29 @@ de vérification sur tous les fichiers sauf le premier du lot (`test_gopro_maker
 
 Règle Panoramax (option, activée par défaut) : un cap qui s'arrondit à 0° est écrit 0,6°, car Panoramax arrondit à
 l'entier et recalcule les caps nuls.
+
+## Nadir (floutage ou logo)
+
+`nadir.py` (#80) : disque de rayon `nadir_size`° centré sur le **pôle bas de l'image** (pas le nadir vrai corrigé du
+tangage). Rendu : `jpegtran -crop` sans perte d'une bande du bas alignée sur les lignes de MCU (16 px en 4:2:0, 8
+sinon ; hauteur non multiple → `NadirError`), décodage, calque en vue azimutale équidistante N × N (floutage : couleur
+moyenne d'un anneau [R, R+4°] par azimut étirée vers le centre, flou gaussien, fondu de 4° ; logo : PNG RGBA, plus
+grand côté = diamètre), retour vers la bande (échantillonnage bilinéaire mis en cache par taille : `_band_map`,
+float32), réencodage avec les **tables de quantification et le sous-échantillonnage de la source**, puis
+`jpegtran -copy all -drop +0+Y0` : coefficients DCT au-dessus de la bande et segments APP identiques (vérifié :
+sinon `NadirError`). `render` renvoie des octets, n'écrit qu'en dossier temporaire ; ~0,8 s pour 5376 × 2688.
+
+Réglages : `nadir_mode` / `nadir_size` dans `DEFAULT_SETTINGS` (par projet, refusés pour un projet Panoramax ou de
+photos plates) ; défauts globaux dans `<DATA_DIR>/defaults.json` (`PUT /api/nadir/defaults`), copiés à la création
+d'un projet ; logo unique `<DATA_DIR>/nadir_logo.png` (PNG validé et réencodé). `GET /api/nadir` : `available`
+(jpegtran, `PSS_JPEGTRAN` sinon `PATH`, vérifié au démarrage), `logo`, `defaults`. Aperçu
+(`…/nadir/preview?mode&size&photo`) : décodage réduit (`draft` 1/4), calque composé directement en vue azimutale.
+
+Export (`exporter._nadir_config`) : **mode `copy` seulement**, photos `is_360`, projet sortie, jpegtran présent. La
+copie (`copy_one`, pool de `NADIR_WORKERS` ≤ 4 rendus simultanés, ~0,5 Go au plus en 8K) écrit le rendu à la place
+de la copie brute, **avant ExifTool** : jpegtran garde les segments APP, et les balises écrites ensuite sont relues
+par la vérification habituelle sur le fichier final. Échec du rendu → copie brute, raison dans
+`report.nadir_failed` (pas un échec de l'export) ; `report.nadir` / `nadir_applied`.
 
 ## Détection des sauts GPS
 
