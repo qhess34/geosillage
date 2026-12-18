@@ -900,6 +900,10 @@ export const en: Record<Key, string> = {
   'exp.histMoved': ' · source photos moved',
   'exp.histInPlace': ' · source photos modified in place',
   'exp.foreign': '{n} other JPEG(s) in the folder, outside the sequence (e.g. {ex})',
+  'exp.nadirOn': 'Nadir: {what} applied to the copies (Settings). Only the bottom band is re-encoded.',
+  'exp.nadirOff': 'Nadir ({what}) not applied: Copy mode only, the original pictures are never modified.',
+  'exp.nadirDone': 'Nadir ({what}): {n} picture(s)',
+  'exp.nadirFailed': 'Nadir not applied on {n} picture(s), copied without it',
   'exp.problems': '{n} verification problem(s)',
   'exp.folderTitle': 'Export folder',
 

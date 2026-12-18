@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { api, GpxSummary, PhotoDetail, PhotoRow, Project, SeqState, Sequence, UndoState } from './api'
+import { api, GpxSummary, PhotoDetail, PhotoRow, Project, SeqState, Sequence, UndoState, nadirOf } from './api'
 import { builtinBasemaps } from './basemaps'
 import { useCustomBasemaps } from './useCustomBasemaps'
 import SettingsDialog from './SettingsDialog'
@@ -945,6 +945,7 @@ export default function ProjectView({ projectId, onBack }: { projectId: string; 
             {tab === 'export' && !isPnx && (
               <ExportTab
                 projectId={projectId}
+                nadir={project.media === 'flat' ? 'none' : nadirOf(project).nadir_mode}
                 sequences={sequences}
                 jobs={project.jobs}
                 sources={project.sources}
