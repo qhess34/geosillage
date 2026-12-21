@@ -118,7 +118,8 @@ def _setting_error(x: dict) -> str:
 
 
 class ImportIn(BaseModel):
-    paths: list[str] = Field(min_length=1)
+    paths: list[str] = Field(min_length=1)  # folders (recursive) and/or single JPEG files
+    exclude: list[str] = []  # files left out of the folders above
     media: str | None = Field(default=None, pattern="^(360|flat)$")  # answer to « 2:1 pictures without XMP: 360°? »
 
 
@@ -260,7 +261,7 @@ def project_import(pid: str, body: ImportIn):
     info = _import_preflight(pid, body)
     if info["ask"]:
         raise HTTPException(409, "Images 2:1 sans balise XMP : confirmez s'il s'agit de photos 360° ou de photos plates")
-    return {"job_id": jobs.start(pid, "import", lambda ctx: importer.import_paths(ctx, body.paths, body.media))}
+    return {"job_id": jobs.start(pid, "import", lambda ctx: importer.import_paths(ctx, body.paths, body.media, body.exclude))}
 
 
 def _import_preflight(pid: str, body: ImportIn) -> dict:
@@ -270,7 +271,7 @@ def _import_preflight(pid: str, body: ImportIn) -> dict:
             if not os.path.exists(os.path.expanduser(p)):
                 raise HTTPException(400, f"Chemin introuvable : {p}")
         try:
-            return importer.preflight(conn, body.paths, body.media)
+            return importer.preflight(conn, body.paths, body.media, body.exclude)
         except importer.MediaError as e:
             raise HTTPException(409, str(e))
 
@@ -415,14 +416,24 @@ def fs_list(path: str = "~", ext: str | None = None):
                 jpegs += 1
                 if len(files) < FS_MAX_FILES:  # shown (greyed) in the picker; imports are by folder only
                     try:
-                        files.append({"name": e.name, "size": e.stat().st_size})
+                        st = e.stat()
+                        files.append({"name": e.name, "size": st.st_size, "mtime": st.st_mtime})
                     except OSError:
-                        files.append({"name": e.name, "size": None})
+                        files.append({"name": e.name, "size": None, "mtime": None})
     except PermissionError:
         raise HTTPException(403, f"Accès refusé au dossier {p} (droits de lecture)")
     except OSError as e:
         raise HTTPException(400, f"Dossier illisible : {p} ({e.strerror or e})")
     return {"path": str(p), "parent": str(p.parent) if p.parent != p else None, "dirs": dirs, "jpeg_count": jpegs, "files": files}
+
+
+@app.post("/api/fs/count")
+def fs_count(body: ImportIn):
+    """Number of JPEGs a selection (folders + files − exclusions) would import: file names only, no EXIF reading."""
+    for p in body.paths:
+        if not os.path.exists(os.path.expanduser(p)):
+            raise HTTPException(400, f"Chemin introuvable : {p}")
+    return {"count": len(importer.scan(body.paths, body.exclude))}
 
 
 # ---- Frontend ----

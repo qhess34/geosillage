@@ -25,7 +25,7 @@ Interface : `frontend/src/ProjectView.tsx` (écran principal) + `shortcuts.ts`, 
 
 | Fonction | Serveur | Interface (tests) |
 |---|---|---|
-| Import | `importer.py`, `main.py` | `ImportDialog`, `FsBrowser` (`test_import`, e2e `files`) |
+| Import | `importer.py`, `main.py` | `ImportDialog`, `ImportTree` (`test_import`, e2e `files`) |
 | Séquences, exclusion, annuler | `core/sequences.py`, `undo.py`, `routes_edit.py` | `SequencesTab`, `shortcuts.ts` (e2e `edits`) |
 | Onglets-étapes, raccourcis, menu contextuel | — | `StepBar`, `shortcuts.ts`, `contextMenuItems.ts`, `HelpDialog` (e2e `navigation`) |
 | Synchro (retard GPS), GPX | `core/timesync.py`, `core/gpx.py` | `SyncTab`, `Gpx.tsx` (`test_timesync`, `test_gpx`) |

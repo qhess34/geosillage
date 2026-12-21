@@ -54,6 +54,11 @@ correction prévues pour les phases suivantes (`lat`/`lon` corrigés, `heading_a
 
 ## Flux d'import
 
+**Sélection à l'import** : `ImportTree` (arbre, dossiers listés au dépliage par `/api/fs`, sans EXIF) produit `paths` (dossiers
+récursifs ou fichiers isolés) et `exclude` (fichiers ou dossiers) ; `importer.scan` : l'entrée la plus spécifique l'emporte
+(`stateOf` / `toggle` côté interface suivent la même règle), un fichier atteint deux fois compte une fois, l'ordre vient
+ensuite de l'analyse (date). `POST /api/fs/count` donne le total affiché.
+
 **Type du projet (360° / plat)** : méta `media` (`"360"` ou `"flat"`), fixé au premier import ; la migration de
 fin de liste le donne aux projets existants. Une photo est 360° si `XMP-GPano:ProjectionType = equirectangular`
 (`reader.is_360`) ; une image 2:1 sans XMP n'est qu'un indice (`maybe_360`). `importer.preflight` (sur un échantillon,
