@@ -1,5 +1,5 @@
-import { FLAGS, PhotoRow, Project, QualityIssue, Sequence } from './api'
-import { hasNoHeading, isPlaced, isUsable } from './issues'
+import { PhotoRow, Project, Sequence } from './api'
+import { Issue, IssueKind, isUsable } from './issues'
 import { t, tp, useLang } from './i18n'
 
 // The only navigation of the project screen: the steps ARE the tabs of the side panel, in the order of the work
@@ -21,14 +21,14 @@ export default function StepBar({
   project,
   photos,
   sequences,
-  quality,
+  issues,
   tab,
   onTab,
 }: {
   project: Project
   photos: PhotoRow[]
   sequences: Sequence[]
-  quality: QualityIssue[]
+  issues: Issue[] // what is left to check (the ignored ones are not counted)
   tab: StepTab
   onTab: (t: StepTab) => void
 }) {
@@ -58,7 +58,8 @@ export default function StepBar({
   })
 
   // 3. Duplicates and stops: identical files are set aside on import; stops are sorted by hand
-  const stops = quality.filter((q) => q.kind === 'stop')
+  const photosOf = (k: IssueKind) => issues.filter((i) => i.kind === k).reduce((n, i) => n + i.count, 0)
+  const stops = issues.filter((q) => q.kind === 'stop')
   const dups = project.summary.duplicates
   steps.push({
     id: 'dups',
@@ -70,21 +71,21 @@ export default function StepBar({
   })
 
   // 4. GPS correction: positions, GPS jumps, points to check about positions and headings
-  const missing = usable.filter((p) => !isPlaced(p))
-  const jumps = usable.filter((p) => p.flags & FLAGS.GPS_JUMP && p.pos_method == null)
-  const gpsPoints = quality.filter((q) => q.kind !== 'stop')
-  const noHeading = photos.filter(hasNoHeading)
+  const missing = photosOf('missing')
+  const jumps = photosOf('jump')
+  const gpsPoints = issues.filter((q) => ['spacing', 'gps_dop', 'heading'].includes(q.kind))
+  const noHeading = photosOf('no_heading')
   const gpsParts = [
-    missing.length && tp('step.gps.noPos', missing.length),
-    jumps.length && tp('step.gps.jumps', jumps.length),
-    noHeading.length && tp('step.gps.noHeading', noHeading.length),
+    missing && tp('step.gps.noPos', missing),
+    jumps && tp('step.gps.jumps', jumps),
+    noHeading && tp('step.gps.noHeading', noHeading),
     gpsPoints.length && tp('step.gps.points', gpsPoints.length),
   ].filter(Boolean) as string[]
   steps.push({
     id: 'gps',
     label: t('step.gps'),
     state: !photos.length ? 'todo' : gpsParts.length ? 'warn' : 'ok',
-    sub: gpsParts.length ? tp('step.sub.toCheck', missing.length + jumps.length + noHeading.length + gpsPoints.length) : t('step.gps.none'),
+    sub: gpsParts.length ? tp('step.sub.toCheck', missing + jumps + noHeading + gpsPoints.length) : t('step.gps.none'),
     detail: gpsParts.length ? t('step.detail.gps', { parts: gpsParts.join(' · ') }) : undefined,
     help: t('step.gps.help') + (gpsParts.length ? t('step.gps.helpSome') : t('step.gps.helpNone')),
   })

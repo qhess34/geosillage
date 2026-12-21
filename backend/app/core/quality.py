@@ -47,7 +47,27 @@ def keep_headings(conn, photo_ids: list[int], keep: bool = True) -> int:
     return conn.execute(sql, photo_ids).rowcount
 
 
-def check(conn) -> list[dict]:
+IGNORED_KEY = "ignored_issues"
+
+
+def ignored_keys(conn) -> list[str]:
+    """Alerts the user chose to ignore: keys « type:first id-last id-count » built by the interface (meta, journaled
+    by undo.META_KEYS). Other data for the same alert = another key: it comes back."""
+    return list(db.get_meta(conn, IGNORED_KEY, []) or [])
+
+
+def set_ignored(conn, keys: list[str], ignore: bool = True) -> list[str]:
+    cur = ignored_keys(conn)
+    new = cur + [k for k in dict.fromkeys(keys) if k not in cur] if ignore else [k for k in cur if k not in keys]
+    if new:
+        db.set_meta(conn, IGNORED_KEY, new)
+    elif cur:
+        conn.execute("DELETE FROM meta WHERE key=?", (IGNORED_KEY,))
+    return new
+
+
+def check(conn, with_ignored: bool = False) -> list[dict]:
+    """Points to check; with_ignored: also the headings kept by the user, marked "ignored": True."""
     st = db.get_settings(conn)
     stop_m, stop_min, spacing_m = st["stop_m"], int(st["stop_min"]), st["spacing_m"]
     dop_max, heading_diff = st["dop_max"], st["heading_diff"]
@@ -101,5 +121,11 @@ def check(conn) -> list[dict]:
     heads = [(pos, r) for pos, r in enumerate(rows) if head_diff(r) > heading_diff and r["heading_kept"] != r["heading_manual"]]
     issues += _merge("heading", heads, lambda rs: f"cap manuel à plus de {heading_diff:.0f}° du cap calculé (jusqu'à {max(head_diff(x) for x in rs):.0f}°)")
 
+    if with_ignored:
+        kept = [(pos, r) for pos, r in enumerate(rows) if head_diff(r) > heading_diff and r["heading_kept"] == r["heading_manual"]]
+        issues += [
+            {**i, "ignored": True}
+            for i in _merge("heading", kept, lambda rs: f"cap manuel à plus de {heading_diff:.0f}° du cap calculé (jusqu'à {max(head_diff(x) for x in rs):.0f}°)")
+        ]
     issues.sort(key=lambda i: (i["start_idx"], KINDS.index(i["kind"])))
     return issues

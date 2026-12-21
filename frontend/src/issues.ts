@@ -15,6 +15,7 @@ export interface Issue {
   count: number // photos concerned
   detail: string | null
   meters?: number // spacing: distance between the two photos
+  ignored?: boolean // ignored by the user (listed apart)
 }
 
 export const STEP_KINDS: Record<IssueStep, IssueKind[]> = {
@@ -24,6 +25,14 @@ export const STEP_KINDS: Record<IssueStep, IssueKind[]> = {
 }
 // Step (tab) where an issue is listed and corrected
 export const stepOf = (k: IssueKind): IssueStep => (Object.keys(STEP_KINDS) as IssueStep[]).find((s) => STEP_KINDS[s].includes(k)) ?? 'gps'
+
+// Kinds the user can ignore; photos without a position and unclassified photos cannot (Panoramax refuses a photo
+// without GPS; an unclassified photo is neither exported nor published): placed, classified or excluded instead
+export const IGNORABLE: IssueKind[] = ['stop', 'spacing', 'gps_dop', 'heading', 'jump', 'no_heading']
+export const isIgnorable = (k: IssueKind) => IGNORABLE.includes(k)
+// Identity of an alert: its kind and its photos (first / last photo id, number): other data = another alert
+export const issueKey = (i: Pick<Issue, 'kind' | 'start' | 'end' | 'count'>, photos: PhotoRow[]) =>
+  `${i.kind}:${photos[i.start]?.id}-${photos[i.end]?.id}-${i.count}`
 
 // Title of a group, name of one item, cause and fix: the only place these texts are keyed (i18n)
 export const issueText = (k: IssueKind) => ({
@@ -59,7 +68,7 @@ export function issueDetail(i: Issue): string {
 // Everything to check, in the order of the ride: points to check (backend), uncorrected GPS jumps, photos without a
 // position, unclassified photos (not in a Panoramax project: its cut cannot change)
 export function computeIssues(quality: QualityIssue[], photos: PhotoRow[], pnx: boolean): Issue[] {
-  const out: Issue[] = quality.map((q) => ({ kind: q.kind, start: q.start_idx, end: q.end_idx, count: q.count, detail: q.detail, meters: q.meters }))
+  const out: Issue[] = quality.map((q) => ({ kind: q.kind, start: q.start_idx, end: q.end_idx, count: q.count, detail: q.detail, meters: q.meters, ignored: q.ignored }))
   const runs = (kind: IssueKind, test: (p: PhotoRow) => boolean) => {
     let start = -1
     photos.forEach((p, i) => {
