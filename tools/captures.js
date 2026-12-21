@@ -5,8 +5,8 @@ const OUT = process.argv[2], BASE = process.argv[3] || 'http://127.0.0.1:8767/';
 const LANG = process.argv[4] === 'en' ? 'en' : 'fr';
 // Labels the script clicks on, per language (exact texts of frontend/src/i18n)
 const L = LANG === 'en'
-  ? { ride: 'Ride 14 June', seq: 'Sequences', summary: 'Import', export: 'Export', sync: 'Sync', photo: 'Positions and direction', basemap: 'Background map' }
-  : { ride: 'Sortie 14 juin', seq: 'Séquences', summary: 'Import', export: 'Export', sync: 'Synchro', photo: 'Positions et sens', basemap: 'Fond de carte' };
+  ? { ride: 'Ride 14 June', seq: 'Sequences', summary: 'Import', export: 'Export', sync: 'Sync', photo: 'Positions and direction', basemap: 'Background map', settings: 'Settings', imp: 'Import' }
+  : { ride: 'Sortie 14 juin', seq: 'Séquences', summary: 'Import', export: 'Export', sync: 'Synchro', photo: 'Positions et sens', basemap: 'Fond de carte', settings: 'Réglages', imp: 'Importer' };
 (async () => {
   const b = await chromium.launch(); const errors = [];
   const ctx = await b.newContext({ viewport: { width: 1280, height: 760 }, colorScheme: 'light', locale: LANG === 'en' ? 'en-GB' : 'fr-FR' });
@@ -58,6 +58,26 @@ const L = LANG === 'en'
   const box = await p.evaluate(() => { const r = document.querySelector('details[data-section="travel"]').getBoundingClientRect(); return { x: r.x, y: r.y - 6, width: r.width, height: r.height + 12 } });
   await p.screenshot({ path: `${OUT}/07-cap.png`, clip: box }); console.log('ok 07-cap');
   await p.setViewportSize({ width: 1280, height: 760 }); await wait();
+
+  // Settings › nadir (blur, with the round preview) — cropped on the section
+  await p.click(`button:has-text("${L.settings}")`); await p.waitForSelector('.nadir-settings'); await wait();
+  await p.locator('.nadir-settings input[type=radio]').nth(1).check();
+  await p.waitForSelector('img.nadir-preview'); await p.waitForFunction(() => { const i = document.querySelector('img.nadir-preview'); return i && i.complete && i.naturalWidth > 0 }, null, { timeout: 15000 }).catch(() => {}); await wait(800);
+  await p.locator('.nadir-settings').scrollIntoViewIfNeeded();
+  await p.locator('.nadir-settings').screenshot({ path: `${OUT}/12-reglages-nadir.png` }); console.log('ok 12-reglages-nadir');
+  await p.keyboard.press('Escape'); await wait();
+  if (await p.locator('.modal').count()) await p.click('.modal-backdrop', { position: { x: 5, y: 5 } }); await wait();
+
+  // Import dialog: check tree, folder partly ticked, photos unfolded
+  await p.getByRole('button', { name: L.imp, exact: true }).click(); await p.waitForSelector('.tree'); await wait();
+  const dlg = p.getByRole('dialog');
+  const fold = async (name) => { await dlg.locator(`button.tree-arrow[aria-label$="${name}"]`).click(); await wait(900); };
+  await fold('Sortie_14_juin'); await fold('100GOPRO'); await p.waitForSelector('.tree-file');
+  await dlg.locator('.tree-row').filter({ hasText: 'Sortie_14_juin' }).first().locator('input[type=checkbox]').check(); await wait();
+  await dlg.locator('.tree-file input').nth(1).uncheck(); await dlg.locator('.tree-file input').nth(2).uncheck(); await wait();
+  await dlg.screenshot({ path: `${OUT}/13-import.png` }); console.log('ok 13-import');
+  await p.keyboard.press('Escape'); await wait();
+  if (await p.locator('.modal').count()) await p.click('.modal-backdrop', { position: { x: 5, y: 5 } }); await wait();
 
   await p.keyboard.press('?'); await wait(); await shot('11-raccourcis'); await p.keyboard.press('Escape'); await p.keyboard.press('?').catch(() => {}); await wait();
   if (await p.locator('.modal').count()) await p.keyboard.press('?');
