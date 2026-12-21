@@ -1,6 +1,7 @@
 import { api, GpxSummary, PhotoRow, SeqState, Sequence } from './api'
 import { MenuItem } from './ContextMenu'
 import { t, tp } from './i18n'
+import { Issue, IssueKind, issueText } from './issues'
 import { SnapScope } from './OsmSnapPanel'
 
 // Context menu (right click) on the map, the timeline or a sequence
@@ -22,6 +23,9 @@ export interface MenuDeps {
   openValueDlg: (v: ValueDlg) => void
   confirmYawReset: (c: YawReset) => void
   applyState: (s: SeqState & { done?: string }) => unknown
+  activeIssues: Issue[]
+  ignoreIssues: (list: Issue[], ignore: boolean) => void
+  ignoreAllOfKind: (kind: IssueKind) => void
   clearSelection: () => void
   onError: (m: string) => void
 }
@@ -73,6 +77,16 @@ export function contextMenuItems(ctx: MenuContext | null, d: MenuDeps): { title:
       onClick: () => d.confirmYawReset({ target: { start_idx: r[0], end_idx: r[1] }, what: t('yaw.what.sel', { n: nSel }) }),
     },
   ]
+  // alerts of the selection can be ignored (alone, or every alert of their type)
+  const here = d.activeIssues.filter((i) => ['stop', 'spacing', 'gps_dop', 'heading', 'jump', 'no_heading'].includes(i.kind) && i.start <= r[1] && i.end >= r[0])
+  if (here.length) {
+    items.push({ label: t('menu.ignoreHere', { these, n: here.length }), onClick: () => d.ignoreIssues(here, true) })
+    for (const k of [...new Set(here.map((i) => i.kind))])
+      items.push({
+        label: t('menu.ignoreAllKind', { type: issueText(k).title, n: d.activeIssues.filter((i) => i.kind === k).length }),
+        onClick: () => d.ignoreAllOfKind(k),
+      })
+  }
   if (!isPnx && photos.slice(r[0], r[1] + 1).every((p) => p.sequence_id == null))
     items.push({
       label: tp('menu.createSeq', nSel),

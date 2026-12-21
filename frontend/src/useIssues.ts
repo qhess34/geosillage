@@ -2,7 +2,7 @@ import { Dispatch, MutableRefObject, SetStateAction, useCallback, useEffect, use
 import { api, PhotoRow, QualityIssue, SeqState, UndoState } from './api'
 import { CheckAction } from './CheckCard'
 import { t } from './i18n'
-import { computeIssues, Issue, IssueStep, sameIssue, STEP_KINDS, stepOf } from './issues'
+import { computeIssues, isIgnorable, Issue, IssueKind, issueKey, issueText, IssueStep, sameIssue, STEP_KINDS, stepOf } from './issues'
 import type { StepTab } from './StepBar'
 
 interface IssuesParams {
@@ -47,13 +47,72 @@ export function useIssues({
     if (photos.length) api.quality(projectId).then(setQuality, () => undefined)
     else setQuality([])
   }, [projectId, photos])
-  // Everything to check, in the order of the ride (N / Shift+N, step tabs, Bilan)
-  const checkPoints = useMemo(() => computeIssues(quality, photos, isPnx), [quality, photos, isPnx])
+  // Alerts ignored by the user (keys, see issueKey); headings kept come flagged by the backend
+  const [ignoredKeys, setIgnoredKeys] = useState<string[]>([])
+  const [showIgnored, setShowIgnored] = useState(false)
+  useEffect(() => {
+    api.ignoredIssues(projectId).then((r) => setIgnoredKeys(r.keys), () => undefined)
+  }, [projectId, photos])
+  const everything = useMemo(
+    () =>
+      computeIssues(quality, photos, isPnx).map((i) =>
+        isIgnorable(i.kind) && (i.ignored || ignoredKeys.includes(issueKey(i, photos))) ? { ...i, ignored: true } : { ...i, ignored: false },
+      ),
+    [quality, photos, isPnx, ignoredKeys],
+  )
+  // Everything left to check, in the order of the ride (N / Shift+N, step tabs, Bilan); the ignored ones apart
+  const checkPoints = useMemo(() => everything.filter((i) => !i.ignored), [everything])
+  const ignoredIssues = useMemo(() => everything.filter((i) => i.ignored), [everything])
   // the same, per step (list at the top of the step's tab)
-  const issuesByStep = useMemo(() => {
-    const by = (st: IssueStep) => checkPoints.filter((c) => STEP_KINDS[st].includes(c.kind))
+  const byStep = (list: Issue[]) => {
+    const by = (st: IssueStep) => list.filter((c) => STEP_KINDS[st].includes(c.kind))
     return { dups: by('dups'), gps: by('gps'), seq: by('seq') }
-  }, [checkPoints])
+  }
+  const issuesByStep = useMemo(() => byStep(checkPoints), [checkPoints])
+  const ignoredByStep = useMemo(() => byStep(ignoredIssues), [ignoredIssues])
+  // Ignore / report again (headings: the manual heading is kept; others: key in the project). Undoable.
+  const setIgnored = useCallback(
+    async (list: Issue[], ignore: boolean) => {
+      if (!list.length) return
+      try {
+        const heads = list.filter((i) => i.kind === 'heading')
+        const others = list.filter((i) => i.kind !== 'heading')
+        let undo: UndoState | undefined
+        if (heads.length) {
+          const ids = heads.flatMap((i) => photos.slice(i.start, i.end + 1).filter((p) => !p.excluded).map((p) => p.id))
+          undo = (await api.ignoreHeadings(projectId, ids, ignore)).undo
+        }
+        if (others.length) {
+          const r = await api.setIgnoredIssues(projectId, others.map((i) => issueKey(i, photos)), ignore)
+          setIgnoredKeys(r.keys)
+          undo = r.undo
+        }
+        afterHeadingChange(undo)
+        setNotice(t(ignore ? 'issues.ignored' : 'issues.unignored', { n: list.length }))
+      } catch (er) {
+        setError((er as Error).message)
+      }
+    },
+    [projectId, photos, afterHeadingChange],
+  )
+  // Bilan information (unreadable metadata, irregular interval): raw keys
+  const setIgnoredRaw = useCallback(
+    (keys: string[], ignore: boolean) =>
+      api.setIgnoredIssues(projectId, keys, ignore).then((r) => {
+        setIgnoredKeys(r.keys)
+        afterHeadingChange(r.undo)
+        setNotice(t(ignore ? 'issues.ignored' : 'issues.unignored', { n: keys.length }))
+      }, (er) => setError(er.message)),
+    [projectId, afterHeadingChange],
+  )
+  // « Ignorer toutes les alertes de ce type »: a bulk action, confirmed first
+  const ignoreAllOfKind = useCallback(
+    (kind: IssueKind) => {
+      const list = checkPoints.filter((i) => i.kind === kind)
+      if (list.length && window.confirm(t('issues.ignoreAllConfirm', { n: list.length, type: issueText(kind).title }))) setIgnored(list, true)
+    },
+    [checkPoints, setIgnored],
+  )
   // The issue being corrected (card on top of its step's tab), as reached; looked up again in the list at each
   // render: gone = fixed
   const [focusPoint, setFocusPoint] = useState<Issue | null>(null)
@@ -81,7 +140,6 @@ export function useIssues({
   const ignoreHeadings = useCallback(
     (ids: number[]) =>
       api.ignoreHeadings(projectId, ids).then((res) => {
-        setQuality(res.issues)
         afterHeadingChange(res.undo)
         setNotice(t('issues.headingKept'))
       }, (er) => setError(er.message)),
@@ -143,6 +201,14 @@ export function useIssues({
     setQuality,
     checkPoints,
     issuesByStep,
+    ignoredByStep,
+    ignoredIssues,
+    ignoredKeys,
+    showIgnored,
+    setShowIgnored,
+    setIgnored,
+    setIgnoredKeys: setIgnoredRaw,
+    ignoreAllOfKind,
     focusPoint,
     setFocusPoint,
     focusLive,

@@ -459,10 +459,32 @@ def positions_batch(pid: str, body: PositionsBatchIn):
 
 
 @router.get("/quality")
-def quality_check(pid: str):
-    """Points to check before publishing (stops, spacing, GPS precision, headings): nothing is changed."""
+def quality_check(pid: str, ignored: bool = False):
+    """Points to check before publishing (stops, spacing, GPS precision, headings): nothing is changed.
+    ignored=1: also the headings kept by the user (marked "ignored")."""
     with db.open_project(pid) as conn:
-        return quality.check(conn)
+        return quality.check(conn, ignored)
+
+
+class IgnoredIn(BaseModel):
+    keys: list[str] = Field(min_length=1, max_length=5000)
+    ignore: bool = True
+
+
+@router.get("/quality/ignored")
+def quality_ignored(pid: str):
+    """Keys of the alerts ignored by the user (see quality.set_ignored)."""
+    with db.open_project(pid) as conn:
+        return {"keys": quality.ignored_keys(conn)}
+
+
+@router.post("/quality/ignored")
+def quality_set_ignored(pid: str, body: IgnoredIn):
+    """Ignore alerts, or report them again (ignore=false); undoable, listed in the history."""
+    with db.open_project(pid) as conn:
+        with undo.undoable(conn, "Alerte ignorée" if body.ignore else "Alerte à nouveau signalée"):
+            keys = quality.set_ignored(conn, [k[:200] for k in body.keys], body.ignore)
+        return {"keys": keys, "undo": undo.state(conn)}
 
 
 class IgnoreHeadingsIn(BaseModel):
