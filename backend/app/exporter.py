@@ -77,13 +77,18 @@ def _prepare_dir(path: Path, project_id: str, protected: set[str]) -> None:
     path.mkdir(parents=True, exist_ok=True)
 
 
-def _nadir_config(conn, mode: str) -> tuple | None:
-    """(mode, size, logo) when the export covers the nadir: copy mode only, 360° ride projects, jpegtran present."""
+def _nadir_config(conn, mode: str, pid: str | None = None) -> tuple | None:
+    """(mode, size, logo, drawn mask) when the export covers the nadir: copy mode only, 360° ride projects, jpegtran present."""
     st = db.get_settings(conn)
     m = st.get("nadir_mode", "none")
     if mode != "copy" or m not in ("blur", "logo") or db.get_meta(conn, "kind", "ride") == "panoramax" or not nadir.available():
         return None
-    return (m, float(st.get("nadir_size", nadir.DEFAULTS["nadir_size"])), nadir.logo_path())
+    mask = None
+    if m == "blur" and st.get("nadir_shape") == "mask" and pid:
+        mask = nadir.mask_path(pid)
+        if nadir.load_mask(mask) is None:
+            return None  # empty zone: nothing to cover
+    return (m, float(st.get("nadir_size", nadir.DEFAULTS["nadir_size"])), nadir.logo_path(), mask)
 
 
 def plan(conn, sequence_ids: list[int] | None) -> list[dict]:
@@ -206,7 +211,7 @@ def run(
     with db.open_project(pid) as conn:
         headings.recompute(conn)
         work = plan(conn, sequence_ids)
-        nadir_cfg = _nadir_config(conn, mode)
+        nadir_cfg = _nadir_config(conn, mode, pid)
         clk = clock.detect(conn)
         protected = _project_paths(conn)
     if not work:

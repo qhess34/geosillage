@@ -1,6 +1,7 @@
 """FastAPI application: REST API + built frontend, served on 127.0.0.1 only."""
 
 import os
+import shutil
 import sqlite3
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -79,11 +80,14 @@ class SettingsIn(BaseModel):
     heading_diff: float | None = Field(default=None, ge=10, le=180)
     nadir_mode: str | None = Field(default=None, pattern="^(none|blur|logo)$")  # applied by an export in copy mode
     nadir_size: float | None = Field(default=None, ge=nadir.SIZE_MIN, le=nadir.SIZE_MAX)
+    nadir_shape: str | None = Field(default=None, pattern="^(disc|mask)$")  # blur: disc or drawn zone
 
 
 class NadirDefaultsIn(BaseModel):
     nadir_mode: str = Field(pattern="^(none|blur|logo)$")
     nadir_size: float = Field(ge=nadir.SIZE_MIN, le=nadir.SIZE_MAX)
+    nadir_shape: str = Field(default="disc", pattern="^(disc|mask)$")
+    mask_from: str | None = None  # project whose drawn zone becomes the default of new projects
 
 
 # Names of the settings and wording of their limits in error messages (shown to the user)
@@ -100,6 +104,7 @@ SETTING_LABELS = {
     "heading_diff": "écart de cap (°)",
     "nadir_mode": "nadir",
     "nadir_size": "taille du nadir (°)",
+    "nadir_shape": "forme du nadir",
 }
 _LIMITS = {"greater_than_equal": ("ge", "au moins"), "greater_than": ("gt", "plus de"), "less_than_equal": ("le", "au plus"), "less_than": ("lt", "moins de")}
 
@@ -131,6 +136,7 @@ def projects_list():
 @app.post("/api/projects", status_code=201)
 def projects_create(body: ProjectIn):
     pid = db.create_project(body.name.strip(), meta={"settings": nadir.get_defaults()})  # global defaults
+    nadir.copy_default_mask(pid)
     return {"id": pid}
 
 
@@ -195,7 +201,40 @@ def nadir_get():
 
 @app.put("/api/nadir/defaults")
 def nadir_defaults(body: NadirDefaultsIn):
-    return nadir.set_defaults(body.model_dump())
+    d = body.model_dump()
+    src = d.pop("mask_from")
+    if src and body.nadir_shape == "mask":
+        p = nadir.mask_path(src)
+        if p.is_file():
+            nadir.default_mask_path().parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(p, nadir.default_mask_path())
+    return nadir.set_defaults(d)
+
+
+@app.get("/api/projects/{pid}/nadir/mask")
+def nadir_mask_get(pid: str):
+    with db.open_project(pid):
+        pass
+    if not nadir.mask_path(pid).is_file():
+        raise HTTPException(404, "Aucune zone dessinée")
+    return FileResponse(nadir.mask_path(pid), media_type="image/png", headers={"Cache-Control": "no-cache"})
+
+
+@app.put("/api/projects/{pid}/nadir/mask", status_code=204)
+async def nadir_mask_put(pid: str, request: Request):
+    with db.open_project(pid):
+        pass
+    try:
+        nadir.save_mask(await request.body(), nadir.mask_path(pid))
+    except nadir.NadirError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.delete("/api/projects/{pid}/nadir/mask", status_code=204)
+def nadir_mask_delete(pid: str):
+    with db.open_project(pid):
+        pass
+    nadir.mask_path(pid).unlink(missing_ok=True)
 
 
 @app.get("/api/nadir/logo")
@@ -218,11 +257,11 @@ def nadir_logo_delete():
     nadir.logo_path().unlink(missing_ok=True)
 
 
-def _nadir_preview(src, mode: str, size: float) -> Response:
-    if mode not in nadir.MODES or not nadir.SIZE_MIN <= size <= nadir.SIZE_MAX:
+def _nadir_preview(src, mode: str, size: float, shape: str = "disc", mask_file=None) -> Response:
+    if mode not in nadir.MODES or shape not in nadir.SHAPES or not nadir.SIZE_MIN <= size <= nadir.SIZE_MAX:
         raise HTTPException(400, "Réglage du nadir invalide")
     try:
-        data = nadir.preview(src, mode, size, nadir.logo_path())
+        data = nadir.preview(src, mode, size, nadir.logo_path(), shape=shape, mask_file=mask_file)
     except nadir.NadirError as e:
         raise HTTPException(400, str(e))
     return Response(data, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
@@ -234,7 +273,7 @@ def nadir_preview_sample(mode: str = "blur", size: float = 25.0):
 
 
 @app.get("/api/projects/{pid}/nadir/preview")
-def nadir_preview(pid: str, mode: str = "blur", size: float = 25.0, photo: int | None = None):
+def nadir_preview(pid: str, mode: str = "blur", size: float = 25.0, photo: int | None = None, shape: str = "disc"):
     """View of the nadir on a 360° photo of the project (the given one, else the first), else on a sample."""
     src = None
     with db.open_project(pid) as conn:
@@ -243,7 +282,7 @@ def nadir_preview(pid: str, mode: str = "blur", size: float = 25.0, photo: int |
             row = conn.execute(q, (photo,) if photo else ()).fetchone()
             if row and Path(row[0]).is_file():
                 src = Path(row[0])
-    return _nadir_preview(src, mode, size)
+    return _nadir_preview(src, mode, size, shape, nadir.mask_path(pid))
 
 
 @app.delete("/api/projects/{pid}", status_code=204)
@@ -252,6 +291,7 @@ def project_delete(pid: str):
     jobs.cancel_project(pid)
     jobs.wait_project(pid)
     db.delete_project(pid)
+    nadir.mask_path(pid).unlink(missing_ok=True)
 
 
 @app.post("/api/projects/{pid}/import", status_code=202)

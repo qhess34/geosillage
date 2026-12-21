@@ -495,6 +495,15 @@ de la copie brute, **avant ExifTool** : jpegtran garde les segments APP, et les 
 par la vérification habituelle sur le fichier final. Échec du rendu → copie brute, raison dans
 `report.nadir_failed` (pas un échec de l'export) ; `report.nadir` / `nadir_applied`.
 
+**Zone dessinée** (`nadir_shape = mask`, blur seulement) : PNG 'L' 576 × 576 de la vue azimutale (±72°, 4 px/°),
+fixe dans le repère caméra, un par projet `<DATA_DIR>/nadir_masks/<pid>.png` (id validé par `db.project_dir`, supprimé
+avec le projet) ; défaut des nouveaux projets `<DATA_DIR>/nadir_mask.png` (copié par `PUT /api/nadir/defaults`
+`mask_from`, puis à la création). `save_mask` binarise (canal alpha sinon luminance), refuse vide ou au-delà de 60°
+(`MASK_LIMIT`). `GET/PUT/DELETE /api/projects/{pid}/nadir/mask`. Rendu `_mask_blur_layer` : remplissage par diffusion
+(`_fill_known`, push-pull) depuis les pixels hors masque, flou fort, alpha = fondu gaussien (~`FEATHER`). Bande de
+`render` = `mask_band_deg` = point le plus haut du masque + fondu + 2°, arrondie au MCU ; masque vide ou absent =
+photo inchangée, et `_nadir_config` renvoie None. Aperçu en `shape=mask` : vue fixe ±72° (cadre du dessin, `MaskCanvas`).
+
 ## Détection des sauts GPS
 
 `analysis.detect` parcourt les photos géolocalisées en gardant une position de référence. Un déplacement est anormal

@@ -104,6 +104,7 @@ export type NadirMode = 'none' | 'blur' | 'logo'
 export interface NadirDefaults {
   nadir_mode: NadirMode
   nadir_size: number
+  nadir_shape: 'disc' | 'mask' // blur: disc or drawn zone
 }
 export interface NadirInfo {
   available: boolean // jpegtran found
@@ -113,7 +114,7 @@ export interface NadirInfo {
 // settings holds numbers, except nadir_mode
 export const nadirOf = (p: Project): NadirDefaults => {
   const s = p.settings as unknown as Partial<NadirDefaults>
-  return { nadir_mode: s.nadir_mode ?? 'none', nadir_size: s.nadir_size ?? 25 }
+  return { nadir_mode: s.nadir_mode ?? 'none', nadir_size: s.nadir_size ?? 25, nadir_shape: s.nadir_shape ?? 'disc' }
 }
 
 export interface SourcesState {
@@ -414,11 +415,13 @@ export const api = {
   project: (id: string) => req<Project>('GET', `/api/projects/${id}`),
   updateProject: (id: string, body: object) => req<Project>('PATCH', `/api/projects/${id}`, body),
   nadir: () => req<NadirInfo>('GET', '/api/nadir'),
-  setNadirDefaults: (d: NadirDefaults) => req<NadirDefaults>('PUT', '/api/nadir/defaults', d),
+  setNadirDefaults: (d: NadirDefaults, maskFrom?: string) => req<NadirDefaults>('PUT', '/api/nadir/defaults', { ...d, mask_from: maskFrom }),
+  putNadirMask: (pid: string, f: Blob) => req<void>('PUT', `/api/projects/${pid}/nadir/mask`, f),
+  deleteNadirMask: (pid: string) => req<void>('DELETE', `/api/projects/${pid}/nadir/mask`),
   uploadNadirLogo: (f: Blob) => req<void>('PUT', '/api/nadir/logo', f),
   deleteNadirLogo: () => req<void>('DELETE', '/api/nadir/logo'),
   nadirPreviewUrl: (pid: string, d: NadirDefaults, photo: number | null, v: number) =>
-    `/api/projects/${pid}/nadir/preview?mode=${d.nadir_mode}&size=${d.nadir_size}${photo != null ? `&photo=${photo}` : ''}&v=${v}`,
+    `/api/projects/${pid}/nadir/preview?mode=${d.nadir_mode}&size=${d.nadir_size}&shape=${d.nadir_shape}${photo != null ? `&photo=${photo}` : ''}&v=${v}`,
   importCheck: (id: string, paths: string[], exclude: string[], media?: '360' | 'flat') =>
     req<{ media: '360' | 'flat' | 'mixed' | null; ask: boolean }>('POST', `/api/projects/${id}/import/check`, { paths, exclude, media }),
   importPaths: (id: string, paths: string[], exclude: string[], media?: '360' | 'flat') =>

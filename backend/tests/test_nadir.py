@@ -10,7 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from app import main, nadir
+from app import config, main, nadir
 
 pytestmark = pytest.mark.skipif(not nadir.available(), reason="jpegtran absent (libjpeg-turbo-progs)")
 EN = {"Accept-Language": "en"}
@@ -67,7 +67,7 @@ def test_render_without_logo(tmp_path):
 
 def test_settings_defaults_logo_and_preview(tmp_path, samples):
     with TestClient(main.app) as c:
-        assert c.get("/api/nadir").json() == {"available": True, "logo": False, "defaults": {"nadir_mode": "none", "nadir_size": 25.0}}
+        assert c.get("/api/nadir").json() == {"available": True, "logo": False, "defaults": {"nadir_mode": "none", "nadir_size": 25.0, "nadir_shape": "disc"}}
         assert c.put("/api/nadir/defaults", json={"nadir_mode": "blur", "nadir_size": 30}).status_code == 200
         pid = c.post("/api/projects", json={"name": "N"}).json()["id"]
         s = c.get(f"/api/projects/{pid}").json()["settings"]
@@ -140,7 +140,83 @@ def test_nadir_only_in_copy_mode(tmp_path):
 
     pid = db.create_project("M", meta={"settings": {"nadir_mode": "blur"}})
     with db.open_project(pid) as conn:
-        assert exporter._nadir_config(conn, "copy")[0] == "blur"
+        assert exporter._nadir_config(conn, "copy", pid)[0] == "blur"
         assert exporter._nadir_config(conn, "move") is None and exporter._nadir_config(conn, "in_place") is None
         db.set_meta(conn, "kind", "panoramax")
         assert exporter._nadir_config(conn, "copy") is None
+
+
+# ------------------------------------------------------------------ drawn zone
+def _mask_png(shapes=()):
+    """576 x 576 RGBA mask (alpha = covered): `shapes` = (cx, cy, rx, ry) ellipses in degrees from the nadir (x right, y down)."""
+    from PIL import ImageDraw
+
+    im = Image.new("RGBA", (nadir.MASK_PX, nadir.MASK_PX), (255, 255, 255, 0))
+    d = ImageDraw.Draw(im)
+    k, c = nadir.MASK_PX / (2 * nadir.MASK_VIEW), nadir.MASK_PX / 2
+    for cx, cy, rx, ry in shapes:
+        d.ellipse((c + (cx - rx) * k, c + (cy - ry) * k, c + (cx + rx) * k, c + (cy + ry) * k), fill=(255, 255, 255, 255))
+    buf = io.BytesIO()
+    im.save(buf, "PNG")
+    return buf.getvalue()
+
+
+def test_drawn_zone_render(tmp_path):
+    src = _photo(tmp_path / "a.jpg")
+    mp = tmp_path / "m.png"
+    nadir.save_mask(_mask_png([(8, 0, 14, 6), (-10, 12, 5, 5)]), mp)  # arbitrary, off-centre shape
+    top = nadir.mask_theta_max(nadir.load_mask(mp) > 0.5)
+    assert 21 < top < 23.5
+    out = nadir.render(src, "blur", 25, None, mp)
+    orig = src.read_bytes()
+    geo = nadir.Geo(1024, 512, top + nadir.FEATHER + 2, 16)  # band = highest point of the zone + fade, MCU rounded
+    assert geo.Y0 % 16 == 0 and geo.Y0 < nadir.Geo(1024, 512, nadir._band_deg("blur", 10), 16).Y0  # higher than a 10° disc
+    assert _crop(out, 1024, geo.Y0, tmp_path) == _crop(orig, 1024, geo.Y0, tmp_path)  # above the band: same bytes
+    assert nadir.app_segments(out) == nadir.app_segments(orig)
+    a, b = Image.open(io.BytesIO(out)).convert("L"), Image.open(src).convert("L")
+    assert a.size == (1024, 512) and Image.open(io.BytesIO(out)).quantization == Image.open(src).quantization
+    assert max(abs(x - y) for x, y in zip(a.crop((0, 470, 1024, 512)).getdata(), b.crop((0, 470, 1024, 512)).getdata())) > 20
+    # an empty or missing zone: nothing is done
+    assert nadir.render(src, "blur", 25, None, tmp_path / "none.png") == orig
+
+
+def test_drawn_zone_validation_and_api(tmp_path, samples):
+    with TestClient(main.app) as c:
+        pid = c.post("/api/projects", json={"name": "Z"}).json()["id"]
+        url = f"/api/projects/{pid}/nadir/mask"
+        assert c.get(url).status_code == 404
+        assert c.put(url, content=_mask_png(), headers=EN).json()["detail"] == "Empty zone: draw the area to blur"
+        assert c.put(url, content=_mask_png([(0, 0, 61, 61)]), headers=EN).json()["detail"] == "The zone goes beyond 60° from the nadir"
+        assert c.put(url, content=b"x", headers=EN).status_code == 400
+        assert c.put(url, content=_mask_png([(0, 0, 40, 40)])).status_code == 204
+        assert nadir.mask_path(pid).is_file() and nadir.mask_path(pid).parent == config.DATA_DIR / "nadir_masks"
+        assert Image.open(io.BytesIO(c.get(url).content)).size == (576, 576)
+        assert c.put("/api/projects/not-an-id/nadir/mask", content=_mask_png([(0, 0, 9, 9)])).status_code in (404, 400)
+        r = c.get(f"/api/projects/{pid}/nadir/preview?mode=blur&shape=mask")
+        assert r.status_code == 200 and Image.open(io.BytesIO(r.content)).size == (360, 360)
+        # default of new projects: the project's zone is copied
+        assert c.put("/api/nadir/defaults", json={"nadir_mode": "blur", "nadir_size": 25, "nadir_shape": "mask", "mask_from": pid}).status_code == 200
+        pid2 = c.post("/api/projects", json={"name": "Z2"}).json()["id"]
+        assert c.get(f"/api/projects/{pid2}").json()["settings"]["nadir_shape"] == "mask"
+        assert nadir.mask_path(pid2).read_bytes() == nadir.mask_path(pid).read_bytes()
+        c.delete(f"/api/projects/{pid2}")
+        assert not nadir.mask_path(pid2).exists()
+        c.put("/api/nadir/defaults", json={"nadir_mode": "none", "nadir_size": 25})
+
+
+def test_export_with_drawn_zone(samples, tmp_path):
+    from app import db, exporter
+    from .test_import import wait_jobs
+
+    with TestClient(main.app) as c:
+        pid = c.post("/api/projects", json={"name": "EZ"}).json()["id"]
+        c.post(f"/api/projects/{pid}/import", json={"paths": [str(samples)]})
+        wait_jobs(c, pid)
+        c.patch(f"/api/projects/{pid}", json={"settings": {"nadir_mode": "blur", "nadir_shape": "mask"}})
+        with db.open_project(pid) as conn:
+            assert exporter._nadir_config(conn, "copy", pid) is None  # empty zone: no processing
+        c.put(f"/api/projects/{pid}/nadir/mask", content=_mask_png([(0, 0, 12, 12)]))
+        with db.open_project(pid) as conn:
+            assert exporter._nadir_config(conn, "copy", pid)[3] == nadir.mask_path(pid)
+        rep = _export(c, pid, tmp_path / "out")
+        assert rep["nadir"] == "blur" and rep["nadir_applied"] == rep["count"] > 0 and rep["nadir_failed"] == {}
