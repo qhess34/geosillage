@@ -17,11 +17,19 @@ JPEG_EXT = {".jpg", ".jpeg"}
 CHUNK = 64 * 1024
 
 
-def scan(roots: list[str]) -> list[str]:
-    """Absolute paths of JPEG files under roots (recursive, hidden folders skipped, sorted)."""
+def _under(p: str, root: str) -> bool:
+    return p == root or p.startswith(root.rstrip(os.sep) + os.sep)
+
+
+def scan(roots: list[str], exclude: list[str] | tuple = ()) -> list[str]:
+    """Absolute paths of JPEG files under roots (folders: recursive, hidden ones skipped; or single files), sorted.
+    A file reached twice (alone and through its folder) counts once. `exclude` (files or folders) leaves out what a
+    folder root above it would bring: the most specific entry wins, so a root inside an excluded folder still counts."""
+    skip = [os.path.abspath(os.path.expanduser(x)) for x in exclude]
     found = set()
     for root in roots:
         root = os.path.abspath(os.path.expanduser(root))
+        cut = [x for x in skip if len(x) > len(root) and _under(x, root)]
         if os.path.isfile(root):
             if Path(root).suffix.lower() in JPEG_EXT:
                 found.add(root)
@@ -30,7 +38,9 @@ def scan(roots: list[str]) -> list[str]:
             dirnames[:] = [d for d in dirnames if not d.startswith(".")]
             for f in filenames:
                 if not f.startswith(".") and Path(f).suffix.lower() in JPEG_EXT:
-                    found.add(os.path.join(dirpath, f))
+                    p = os.path.join(dirpath, f)
+                    if not any(_under(p, x) for x in cut):
+                        found.add(p)
     return sorted(found)
 
 
@@ -84,27 +94,28 @@ def check_media(conn, found: str | None) -> None:
         )
 
 
-def preflight(conn, roots: list[str], hint: str | None = None) -> dict:
+def preflight(conn, roots: list[str], hint: str | None = None, exclude: list[str] = ()) -> dict:
     """Quick check before an import: type of a sample of the new pictures, refusal, confirmation needed."""
     known = {r[0] for r in conn.execute("SELECT path FROM photo")}
-    new = [p for p in scan(roots) if p not in known]
+    new = [p for p in scan(roots, exclude) if p not in known]
     step = max(1, len(new) // SAMPLE)
     found, ask = classify(reader.read_batch(new[::step][:SAMPLE]), hint)
     check_media(conn, found)
     return {"media": found, "ask": ask and not db.get_meta(conn, "media")}
 
 
-def import_paths(ctx: jobs.JobContext, roots: list[str], hint: str | None = None) -> None:
+def import_paths(ctx: jobs.JobContext, roots: list[str], hint: str | None = None, exclude: list[str] = ()) -> None:
     pid = ctx.project_id
     ctx.progress(0, 0, "Recherche des photos…", force=True)
-    paths = scan(roots)
+    paths = scan(roots, exclude)
     with db.open_project(pid) as conn:
         known = {r[0] for r in conn.execute("SELECT path FROM photo")}
         with db.transaction(conn):
             for r in roots:
+                r = os.path.abspath(os.path.expanduser(r))
                 conn.execute(
                     "INSERT OR IGNORE INTO source_dir(path, added_at) VALUES(?, ?)",
-                    (os.path.abspath(os.path.expanduser(r)), time.time()),
+                    (os.path.dirname(r) if os.path.isfile(r) else r, time.time()),
                 )
     new = [p for p in paths if p not in known]
     total = len(new)

@@ -35,9 +35,8 @@ test('projet plat : visionneuse sans 360°, direction de la caméra, autre type 
   // a 360° folder cannot join the project: clear message in the import dialog
   await page.getByRole('button', { name: 'Importer', exact: true }).click()
   const dlg = page.getByRole('dialog', { name: 'Importer des photos' })
-  await dlg.locator('.fs-dir', { hasText: 'Sortie_test' }).click()
-  await dlg.getByRole('button', { name: 'Ajouter ce dossier' }).click()
-  await dlg.getByRole('button', { name: 'Importer', exact: true }).click()
+  await dlg.getByRole('checkbox', { name: 'Sortie_test', exact: true }).check()
+  await dlg.getByRole('button', { name: /^Importer \d+ photos?$/ }).click()
   await expect(dlg).toContainText('photos plates')
   await expect(dlg).toContainText('360°')
 })

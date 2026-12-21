@@ -1,4 +1,5 @@
 import time
+from pathlib import Path
 
 from fastapi.testclient import TestClient
 
@@ -131,7 +132,7 @@ def test_fs_list_subfolders(tmp_path):
     with TestClient(main.app) as client:
         r = client.get("/api/fs", params={"path": str(root)}).json()
         assert r["dirs"] == ["100GOPRO", "a#b & é", "lien"] and r["jpeg_count"] == 1
-        assert r["files"] == [{"name": "x.JPG", "size": 0}]
+        assert [(f["name"], f["size"]) for f in r["files"]] == [("x.JPG", 0)] and r["files"][0]["mtime"] > 0
         sub = client.get("/api/fs", params={"path": f"{root}/a#b & é"}).json()
         assert sub["path"] == str(root / "a#b & é") and sub["parent"] == str(root)
         assert client.get("/api/fs", params={"path": str(root / "absent")}).status_code == 400
@@ -146,3 +147,53 @@ def test_ensure_dirs_concurrent():
     with ThreadPoolExecutor(8) as ex:
         list(ex.map(lambda _: config.ensure_dirs(), range(200)))
     assert not list(config.PROJECTS_DIR.glob(".write-test*"))
+
+
+def _import(client, pid, body):
+    r = client.post(f"/api/projects/{pid}/import", json=body)
+    assert r.status_code == 202, r.text
+    wait_jobs(client, pid)
+    d = client.get(f"/api/projects/{pid}/photos").json()
+    with db.open_project(pid) as conn:
+        names = {r[0]: r[1] for r in conn.execute("SELECT id, filename FROM photo")}
+    return [dict(zip(d["fields"], row), path=names[row[0]]) for row in d["rows"]]
+
+
+def test_import_single_files_and_mixed_folders(samples):
+    a = sorted((samples / "100GOPRO").glob("*.JPG"))
+    b = sorted((samples / "101GOPRO").glob("*.JPG"))
+    # one sequence spread over two folders: single files of both, in reverse order, plus one whole folder and its own files
+    pick = [str(f) for f in reversed(a[:3] + b[:3])]
+    with TestClient(main.app) as client:
+        pid = client.post("/api/projects", json={"name": "Fichiers"}).json()["id"]
+        assert client.post("/api/fs/count", json={"paths": pick}).json() == {"count": 6}
+        assert client.post("/api/fs/count", json={"paths": [str(samples / "101GOPRO"), str(a[2]), str(b[2])], "exclude": [str(b[0])]}).json()[
+            "count"
+        ] == len(b) - 1 + 1  # b[2] is already in the folder, a[2] is added alone, b[0] excluded
+        assert client.post(f"/api/projects/{pid}/import/check", json={"paths": pick}).json()["media"] == "360"
+        rows = _import(client, pid, {"paths": pick})
+        assert sorted(r["path"] for r in rows) == sorted(Path(f).name for f in pick)
+        ts = [r["ts"] for r in rows]
+        assert ts == sorted(ts) and [r["idx"] for r in rows] == list(range(len(rows)))  # chronological whatever the order given
+        # again: folder containing files already imported, listed twice, one excluded: no duplicate rows
+        rows = _import(client, pid, {"paths": [str(samples / "100GOPRO"), str(a[0]), str(samples / "100GOPRO")], "exclude": [str(a[5])]})
+        paths = [r["path"] for r in rows]
+        assert len(paths) == len(set(paths)) == 6 + len(a) - 3 - 1 and a[5].name not in paths
+        assert [r["ts"] for r in rows] == sorted(r["ts"] for r in rows)
+        dirs = client.get(f"/api/projects/{pid}").json()["source_dirs"]
+        assert str(samples / "101GOPRO") in dirs and not any(d.endswith(".JPG") for d in dirs)
+        # unknown path refused
+        assert client.post("/api/fs/count", json={"paths": [str(samples / "absent.JPG")]}).status_code == 400
+
+
+def test_scan_most_specific_wins(samples):
+    from app import importer
+
+    a, b = samples / "100GOPRO", samples / "101GOPRO"
+    fa = sorted(a.glob("*.JPG"))
+    allp = importer.scan([str(a)])
+    # excluded sub-folder + a root inside it; excluded file re-added alone
+    assert importer.scan([str(samples)], [str(a)]) == [p for p in importer.scan([str(samples)]) if not p.startswith(str(a))]
+    assert set(importer.scan([str(samples), str(a)], [str(a)])) >= set(allp)
+    assert importer.scan([str(a)], [str(fa[0])]) == [p for p in allp if p != str(fa[0])]
+    assert importer.scan([str(a), str(fa[0])], [str(fa[0])]) == allp

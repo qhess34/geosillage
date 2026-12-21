@@ -119,11 +119,13 @@ Le nom du projet sert à nommer les dossiers exportés (`<nom>_1`, `<nom>_2`…)
 **Les photos ne sont pas copiées** : le projet garde le chemin de chaque photo, les métadonnées lues et vos
 corrections. Supprimer un projet ne touche pas aux photos.
 
-**Importer** (bouton de la barre d'outils) : choisir un ou plusieurs dossiers ; les sous-dossiers sont parcourus
-(`100GOPRO`, `101GOPRO`…). Pour naviguer : clic sur une ligne pour entrer dans le sous-dossier, clic sur un élément
-du chemin (en haut) ou ↑ pour remonter, ou chemin saisi puis *Ouvrir* ; *+ Ajouter* (ou *Ajouter ce dossier*) le met
-dans la liste à importer. Les photos du dossier ouvert sont affichées en gris sous les sous-dossiers, pour information
-(l'import se fait par dossier). Une photo déjà importée n'est pas importée deux fois. L'import lit les EXIF puis crée les
+**Importer** (bouton de la barre d'outils) : une **arborescence avec cases à cocher**. Cocher un dossier prend toutes ses
+photos (sous-dossiers compris : `100GOPRO`, `101GOPRO`…) ; le déplier (▸) liste ses photos (nom, date, taille) pour en
+cocher ou décocher une à une. Un dossier dont seule une partie est cochée apparaît à l'état « partiel ». On peut cocher
+dans plusieurs dossiers à la fois (une séquence répartie dans plusieurs dossiers). *Tout cocher* / *Tout décocher* (un seul
+bouton) agit sur le dossier affiché ; ↑ ou un chemin saisi puis *Ouvrir* changent de dossier sans perdre la sélection. Le
+nombre de photos sélectionnées est toujours affiché, et sur le bouton *Importer N photos*. Le contenu d'un dossier n'est
+lu qu'à son dépliage. Le glisser-déposer de photos n'est pas disponible (à venir). Une photo déjà importée n'est pas importée deux fois. L'import lit les EXIF puis crée les
 miniatures en tâche de fond : la carte est utilisable avant la fin.
 
 Onglet **Import** (statistiques de la sortie) : nombre de photos, période, anomalies détectées :
@@ -170,7 +172,7 @@ minimale et fenêtre de temps, pour ce projet ; *Enregistrer et recalculer*) et 
 anglais ; par défaut celle du navigateur ; s'applique aussi aux messages du serveur).
 
 **Nadir : floutage ou logo** (⚙ Réglages, photos 360°) : *Aucun*, *Floutage* (couleurs du sol autour étirées vers le
-centre, façon Street View) ou *Logo* (une image PNG, transparence conservée, un seul logo pour toutes les sorties),
+centre puis floutées) ou *Logo* (une image PNG, transparence conservée, un seul logo pour toutes les sorties),
 avec la *Taille* (rayon en degrés). La zone couverte est centrée sur le **pôle bas de l'image**, sous la caméra
 (perche, casque), sans tenir compte du tangage. L'**aperçu** montre la vue vers le bas sur la photo affichée (sinon
 la première, ou une image d'exemple). *Enregistrer* vaut pour ce projet ; *Utiliser pour les nouveaux projets* en

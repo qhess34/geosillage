@@ -403,6 +403,50 @@ select {
   gap: 8px;
   padding: 3px 0;
 }
+.tree-scroll {
+  max-height: 320px;
+  overflow: auto;
+  padding: 4px 8px;
+}
+.tree {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.tree-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 1px 0;
+}
+.tree-arrow,
+.tree-name {
+  border: none;
+  background: none;
+  cursor: pointer;
+  padding: 2px 4px;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+}
+.tree-file .tree-name {
+  cursor: default;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.tree-meta {
+  font-size: 12px;
+  white-space: nowrap;
+}
+.tree-msg {
+  margin: 2px 0;
+  font-size: 12px;
+}
+.tree-total {
+  margin: 8px 0 0;
+}
 .maplibregl-ctrl-attrib {
   font-size: 11px;
 }
