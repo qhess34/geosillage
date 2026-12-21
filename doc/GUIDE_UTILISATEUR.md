@@ -169,6 +169,14 @@ fonds de carte ajoutés (pour toutes les sorties ; *Retirer* supprime un fond aj
 minimale et fenêtre de temps, pour ce projet ; *Enregistrer et recalculer*) et **Langue** de l'interface (français ou
 anglais ; par défaut celle du navigateur ; s'applique aussi aux messages du serveur).
 
+**Nadir : floutage ou logo** (⚙ Réglages, photos 360°) : *Aucun*, *Floutage* (couleurs du sol autour étirées vers le
+centre, façon Street View) ou *Logo* (une image PNG, transparence conservée, un seul logo pour toutes les sorties),
+avec la *Taille* (rayon en degrés). La zone couverte est centrée sur le **pôle bas de l'image**, sous la caméra
+(perche, casque), sans tenir compte du tangage. L'**aperçu** montre la vue vers le bas sur la photo affichée (sinon
+la première, ou une image d'exemple). *Enregistrer* vaut pour ce projet ; *Utiliser pour les nouveaux projets* en
+fait le réglage par défaut. Appliqué **seulement à l'export en mode Copier** (§ 8). Grisé dans un projet Panoramax,
+pour des photos plates, ou si `jpegtran` (paquet `libjpeg-turbo-progs`) est absent.
+
 **Onglets = étapes** (sous la barre d'outils) : une seule navigation, dans l'ordre de travail ; l'onglet ouvert est
 encadré, `1` … `7` y vont au clavier. Chaque étape affiche son état : **✓ vert** (rien à faire), **! orange** (à
 reprendre, résumé court dessous, détail au survol) ou **numéro gris** (pas commencée).
@@ -570,6 +578,11 @@ Onglet **Export** :
    constante : l'export écrit `DateTimeOriginal` et `OffsetTimeOriginal` sans le décalage ; la valeur d'origine est
    sauvegardée et rétablie par la restauration des sources).
 5. *Exporter*. La tâche s'affiche en bas de l'écran.
+
+**Nadir** (si réglé dans ⚙ Réglages) : en mode *Copier*, chaque copie reçoit le floutage ou le logo ; seule une bande
+en bas de l'image est réencodée (mêmes réglages de compression), le reste et les métadonnées restent identiques à
+l'original. Jamais en modes *Déplacer* / *Sur place* (l'onglet le rappelle). Si le nadir échoue pour une photo, elle
+est copiée sans, et l'historique des exports la signale (*Nadir non appliqué sur N photo(s)*).
 
 
 ![Onglet Export](images/08-export.webp)

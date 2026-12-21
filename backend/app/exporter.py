@@ -28,12 +28,13 @@ import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import config, db, jobs
+from . import config, db, jobs, nadir
 from .core import clock, geo, headings
 from .exif import reader, writer
 
 MARKER = ".pss-export.json"
 BATCH = 200
+NADIR_WORKERS = max(1, min(4, config.WORKERS))  # concurrent nadir renders (~0.5 GB at most for 8K pictures)
 MODES = ("copy", "move", "in_place")
 
 
@@ -74,6 +75,15 @@ def _prepare_dir(path: Path, project_id: str, protected: set[str]) -> None:
                 if str(leftover) not in protected:
                     leftover.unlink()
     path.mkdir(parents=True, exist_ok=True)
+
+
+def _nadir_config(conn, mode: str) -> tuple | None:
+    """(mode, size, logo) when the export covers the nadir: copy mode only, 360° ride projects, jpegtran present."""
+    st = db.get_settings(conn)
+    m = st.get("nadir_mode", "none")
+    if mode != "copy" or m not in ("blur", "logo") or db.get_meta(conn, "kind", "ride") == "panoramax" or not nadir.available():
+        return None
+    return (m, float(st.get("nadir_size", nadir.DEFAULTS["nadir_size"])), nadir.logo_path())
 
 
 def plan(conn, sequence_ids: list[int] | None) -> list[dict]:
@@ -196,6 +206,7 @@ def run(
     with db.open_project(pid) as conn:
         headings.recompute(conn)
         work = plan(conn, sequence_ids)
+        nadir_cfg = _nadir_config(conn, mode)
         clk = clock.detect(conn)
         protected = _project_paths(conn)
     if not work:
@@ -247,14 +258,30 @@ def run(
             ctx.progress(done, total, f"Déplacement des photos de « {s['name']} »", force=True)
             _move_files(pid, items)
 
+        def copy_one(it) -> str | None:
+            """Copy (with the nadir covered when asked); returns why the nadir could not be applied."""
+            tmp = it["dest"] + ".tmp"
+            failed = None
+            if nadir_cfg and it["is_360"]:
+                try:
+                    Path(tmp).write_bytes(nadir.render(Path(it["path"]), *nadir_cfg))
+                except Exception as e:  # never lose a photo: plain copy instead, reported
+                    failed = str(e) if isinstance(e, nadir.NadirError) else f"{type(e).__name__} : {e}"
+                    shutil.copyfile(it["path"], tmp)
+            else:
+                shutil.copyfile(it["path"], tmp)
+            shutil.copystat(it["path"], tmp)
+            os.replace(tmp, it["dest"])
+            return failed
+
         def do_batch(batch):
             ctx.check()
+            nadir_failed = {}
             if mode == "copy":
-                for it in batch:
-                    tmp = it["dest"] + ".tmp"
-                    shutil.copyfile(it["path"], tmp)
-                    shutil.copystat(it["path"], tmp)
-                    os.replace(tmp, it["dest"])
+                # Nadir before ExifTool: jpegtran keeps the APP segments, and the tags written next are re-read below
+                for it, err in zip(batch, nadir_pool.map(copy_one, batch)):
+                    if err:
+                        nadir_failed[it["dest"]] = err
             poses = {it["dest"]: _pose_heading(it) for it in batch}
             # An orientation is only shown by Panoramax if pitch and roll are both non-zero: read the current
             # values of the files that get one, a 0 (GoPro) becomes writer.NUDGE
@@ -291,13 +318,15 @@ def run(
                         "UPDATE photo SET source_written_at=? WHERE id=?",
                         [(time.time(), it["id"]) for it in batch if it["dest"] not in problems],
                     )
-            return len(batch), problems
+            return len(batch), problems, nadir_failed
 
         problems: dict[str, str] = {}
+        nadir_failed: dict[str, str] = {}  # photos copied without the nadir (not a failed export)
         batches = [items[i : i + BATCH] for i in range(0, len(items), BATCH)]
-        with ThreadPoolExecutor(config.WORKERS) as pool:
-            for n, pb in pool.map(do_batch, batches):
+        with ThreadPoolExecutor(config.WORKERS) as pool, ThreadPoolExecutor(NADIR_WORKERS) as nadir_pool:
+            for n, pb, nf in pool.map(do_batch, batches):
                 problems.update(pb)
+                nadir_failed.update(nf)
                 done += n
                 ctx.progress(done, total, f"Export de « {s['name']} »")
 
@@ -319,6 +348,9 @@ def run(
             "out_dir": str(out) if out is not None else None,
             "mode": mode,
             "fix_clock": fix_clock,
+            "nadir": nadir_cfg[0] if nadir_cfg else None,
+            "nadir_applied": sum(1 for it in items if nadir_cfg and it["is_360"]) - len(nadir_failed),
+            "nadir_failed": nadir_failed,
             "clock_fixed": sum(1 for it in items if it["write_dt"] is not None),
             "clock_shift_s": clk["shift_s"] if fix_clock else None,
             # exported file of each photo (publication on Panoramax)
@@ -334,10 +366,12 @@ def run(
                 "INSERT INTO export(ts, sequence_id, sequence_name, path, photo_count, report, mode) VALUES(?, ?, ?, ?, ?, ?, ?)",
                 (time.time(), s["id"], s["name"], str(d) if d is not None else "(photos sources, sur place)", len(items), json.dumps(report, ensure_ascii=False), mode),
             )
-        results.append((s["name"], len(problems)))
+        results.append((s["name"], len(problems), len(nadir_failed)))
 
-    bad = sum(n for _, n in results)
+    bad = sum(r[1] for r in results)
+    no_nadir = sum(r[2] for r in results)
     msg = f"{len(results)} séquence(s) exportée(s) dans {out}" if out is not None else f"{len(results)} séquence(s) exportée(s) (sur place)"
+    msg += f" — nadir non appliqué sur {no_nadir} photo(s)" if no_nadir else ""
     ctx.progress(total, total, msg + (f" — {bad} problème(s)" if bad else ""), force=True)
     if bad:
         raise ExportError(f"{bad} fichier(s) en échec de vérification (voir l'historique des exports)")

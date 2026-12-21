@@ -164,6 +164,14 @@ maps (for all rides; *Remove* deletes an added background, after confirmation), 
 time window, for this project; *Save and recompute*), thresholds of the *Points to check* (for this project) and the
 interface **Language** (French or English; by default the browser's; it also applies to the server messages).
 
+**Nadir: blur or logo** (⚙ Settings, 360° pictures): *None*, *Blur* (colours of the surrounding ground stretched
+towards the centre, Street View-like) or *Logo* (a PNG picture, transparency kept, a single logo for all rides), with
+the *Size* (radius in degrees). The covered area is centred on the **bottom pole of the picture**, under the camera
+(pole, helmet), regardless of pitch. The **preview** shows the view looking down on the picture shown (else the first
+one, or a sample picture). *Save* applies to this project; *Use for new projects* makes it the default. Applied
+**only by an export in Copy mode** (§ 8). Greyed out in a Panoramax project, for flat pictures, or when `jpegtran`
+(package `libjpeg-turbo-progs`) is missing.
+
 **Tabs = steps** (under the toolbar): a single navigation, in working order; the open tab is framed, `1` … `7`
 reach the tabs from the keyboard. Each step shows its state: **✓ green** (nothing to do), **! orange** (to redo, short
 summary below, detail on hover) or **grey number** (not started).
@@ -541,6 +549,11 @@ viewer (the direction looked at is kept from one photo to another, to compare th
    export writes `DateTimeOriginal` and `OffsetTimeOriginal` without the shift; the original value is saved and put
    back by the restoration of the sources).
 5. *Export*. The task is shown at the bottom of the screen.
+
+**Nadir** (when set in ⚙ Settings): in *Copy* mode, each copy gets the blur or the logo; only a band at the bottom of
+the picture is re-encoded (same compression settings), the rest and the metadata stay identical to the original.
+Never in *Move* / *In place* modes (the tab says so). If the nadir fails for a picture, it is copied without it, and
+the export history reports it (*Nadir not applied on N picture(s)*).
 
 ![Export tab](images/en/08-export.webp)
 *Export tab: mode, folder, sequences (sequence 1, already exported and unchanged, is unticked) and options; publishing is in the *Upload* tab.*

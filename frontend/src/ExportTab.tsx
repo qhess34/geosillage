@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react'
 import { locale, t, useLang } from './i18n'
 import { fmtShift } from './format'
-import { api, ClockCheck, ExportMode, ExportRecord, Job, seqColor, Sequence, SourcesState } from './api'
+import { api, ClockCheck, ExportMode, ExportRecord, Job, seqColor, Sequence, SourcesState, NadirMode } from './api'
 import FolderPicker from './FolderPicker'
 import { publicationStates } from './Publication'
 
 interface Props {
   projectId: string
+  nadir: NadirMode // blur or logo at the nadir, applied to copies only (Settings)
   sequences: Sequence[]
   jobs: Job[]
   sources: SourcesState
@@ -24,7 +25,7 @@ const modes = (): { id: ExportMode; label: string; help: string }[] => [
   { id: 'in_place', label: t('exp.mode.inPlace'), help: t('exp.mode.inPlaceHelp') },
 ]
 
-export default function ExportTab({ projectId, sequences, jobs, sources, excludedPhotos, clock, onStarted, onError }: Props) {
+export default function ExportTab({ projectId, nadir, sequences, jobs, sources, excludedPhotos, clock, onStarted, onError }: Props) {
   useLang()
   // Destination: the folder of this project's last export, else the last folder typed in this browser
   const lastProjectDir = () =>
@@ -109,6 +110,11 @@ export default function ExportTab({ projectId, sequences, jobs, sources, exclude
       {mode !== 'copy' && (
         <p className="warn-text small-text">
           {t('exp.sourcesWarn')}
+        </p>
+      )}
+      {nadir !== 'none' && (
+        <p className={`small-text ${mode === 'copy' ? '' : 'muted'}`} data-testid="export-nadir">
+          {t(mode === 'copy' ? 'exp.nadirOn' : 'exp.nadirOff', { what: t(`settings.nadir.${nadir}`) })}
         </p>
       )}
       {mode !== 'in_place' && (
@@ -283,6 +289,21 @@ export default function ExportTab({ projectId, sequences, jobs, sources, exclude
                   <div className="warn-text">
                     {t('exp.foreign', { n: h.report.foreign_files?.length ?? 0, ex: h.report.foreign_files?.[0] ?? '' })}
                   </div>
+                )}
+                {!!h.report.nadir && <div>{t('exp.nadirDone', { what: t(`settings.nadir.${h.report.nadir}`), n: h.report.nadir_applied ?? 0 })}</div>}
+                {Object.keys(h.report.nadir_failed ?? {}).length > 0 && (
+                  <details className="warn-text">
+                    <summary>{t('exp.nadirFailed', { n: Object.keys(h.report.nadir_failed ?? {}).length })}</summary>
+                    <ul className="problems">
+                      {Object.entries(h.report.nadir_failed ?? {})
+                        .slice(0, 20)
+                        .map(([f, msg]) => (
+                          <li key={f}>
+                            <span className="mono">{f.split('/').pop()}</span> : {msg}
+                          </li>
+                        ))}
+                    </ul>
+                  </details>
                 )}
                 {Object.keys(h.report.problems).length > 0 && (
                   <details className="error">

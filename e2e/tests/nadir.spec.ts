@@ -4,8 +4,8 @@ import { expect, newProject, openProject, test } from './helpers'
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64')
 
 test('nadir : floutage, logo, aperçu et réglage par défaut', async ({ page, request }) => {
-  const pid = await newProject(request, 'Nadir')
-  await openProject(page, 'Nadir')
+  const pid = await newProject(request, 'Réglages du nadir')
+  await openProject(page, 'Réglages du nadir')
   await page.getByRole('button', { name: /Réglages/ }).click()
   const sec = page.locator('.nadir-settings')
   await expect(sec).toContainText('pôle bas')

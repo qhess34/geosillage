@@ -132,10 +132,27 @@ class Geo:
         return _bilinear(band, ph / 360 * self.W - 0.5, (self.H - th / 180 * self.H) - 0.5 - self.Y0, wrapx=True)
 
     def az_to_band(self, layer):
-        th, ph = self.band_theta_phi()
-        r = th * self.s
-        a = np.radians(ph)
-        return _bilinear(layer, self.c + r * np.sin(a), self.c - r * np.cos(a))
+        idx, w = _band_map(self.W, self.H, self.Hb, self.N)
+        flat = layer.reshape(-1, layer.shape[-1])
+        out = flat[idx[0]] * w[0]
+        for k in range(1, 4):
+            out += flat[idx[k]] * w[k]
+        return out.reshape(self.Hb, self.W, -1)
+
+
+@functools.lru_cache(maxsize=4)
+def _band_map(W: int, H: int, Hb: int, N: int):
+    """Bilinear sampling of the azimuthal view for every band pixel: same for all photos of an export (cached)."""
+    c = (N - 1) / 2
+    r = (Hb - np.arange(Hb, dtype=np.float32)[:, None] - 0.5)  # rows from the bottom = degrees * pixels per degree
+    a = np.radians((np.arange(W, dtype=np.float32)[None, :] + 0.5) / W * 360)
+    sx, sy = (c + r * np.sin(a)).ravel(), (c - r * np.cos(a)).ravel()
+    x0, y0 = np.floor(sx).astype(np.int64), np.floor(sy).astype(np.int64)
+    fx, fy = (sx - x0).astype(np.float32)[:, None], (sy - y0).astype(np.float32)[:, None]
+    i = lambda x, y: np.clip(y, 0, N - 1) * N + np.clip(x, 0, N - 1)
+    idx = (i(x0, y0), i(x0 + 1, y0), i(x0, y0 + 1), i(x0 + 1, y0 + 1))
+    w = ((1 - fx) * (1 - fy), fx * (1 - fy), (1 - fx) * fy, fx * fy)
+    return idx, w
 
 
 def _smoothstep(x):
