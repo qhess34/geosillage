@@ -128,6 +128,8 @@ nombre de photos sélectionnées est toujours affiché, et sur le bouton *Import
 lu qu'à son dépliage. Le glisser-déposer de photos n'est pas disponible (à venir). Une photo déjà importée n'est pas importée deux fois. L'import lit les EXIF puis crée les
 miniatures en tâche de fond : la carte est utilisable avant la fin.
 
+![Fenêtre Importer : arborescence à cases à cocher, dossier partiel, photos dépliées](images/13-import.webp)
+
 Onglet **Import** (statistiques de la sortie) : nombre de photos, période, anomalies détectées :
 
 | Anomalie | Signification |
@@ -178,6 +180,8 @@ avec la *Taille* (rayon en degrés). La zone couverte est centrée sur le **pôl
 la première, ou une image d'exemple). *Enregistrer* vaut pour ce projet ; *Utiliser pour les nouveaux projets* en
 fait le réglage par défaut. Appliqué **seulement à l'export en mode Copier** (§ 8). Grisé dans un projet Panoramax,
 pour des photos plates, ou si `jpegtran` (paquet `libjpeg-turbo-progs`) est absent.
+
+![Réglages, section Nadir : floutage et aperçu](images/12-reglages-nadir.webp)
 
 **Onglets = étapes** (sous la barre d'outils) : une seule navigation, dans l'ordre de travail ; l'onglet ouvert est
 encadré, `1` … `7` y vont au clavier. Chaque étape affiche son état : **✓ vert** (rien à faire), **! orange** (à

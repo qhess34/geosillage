@@ -124,6 +124,8 @@ folder without losing the selection. The number of selected photos is always sho
 A folder's content is read only when it is expanded. Drag and drop of photos is not available (planned). A photo already imported is not imported twice. The import
 reads the EXIF then creates the thumbnails in the background: the map is usable before it ends.
 
+![Import window: tree with check boxes, partly ticked folder, expanded photos](images/en/13-import.webp)
+
 **Import** tab (figures of the ride): number of photos, period, anomalies detected:
 
 | Anomaly | Meaning |
@@ -173,6 +175,8 @@ the *Size* (radius in degrees). The covered area is centred on the **bottom pole
 one, or a sample picture). *Save* applies to this project; *Use for new projects* makes it the default. Applied
 **only by an export in Copy mode** (§ 8). Greyed out in a Panoramax project, for flat pictures, or when `jpegtran`
 (package `libjpeg-turbo-progs`) is missing.
+
+![Settings, Nadir section: blur and preview](images/en/12-reglages-nadir.webp)
 
 **Tabs = steps** (under the toolbar): a single navigation, in working order; the open tab is framed, `1` … `7`
 reach the tabs from the keyboard. Each step shows its state: **✓ green** (nothing to do), **! orange** (to redo, short
