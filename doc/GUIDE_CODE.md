@@ -495,6 +495,15 @@ de la copie brute, **avant ExifTool** : jpegtran garde les segments APP, et les 
 par la vérification habituelle sur le fichier final. Échec du rendu → copie brute, raison dans
 `report.nadir_failed` (pas un échec de l'export) ; `report.nadir` / `nadir_applied`.
 
+**Zone dessinée** (`nadir_shape = mask`, blur seulement) : PNG 'L' 576 × 576 de la vue azimutale (±72°, 4 px/°),
+fixe dans le repère caméra, un par projet `<DATA_DIR>/nadir_masks/<pid>.png` (id validé par `db.project_dir`, supprimé
+avec le projet) ; défaut des nouveaux projets `<DATA_DIR>/nadir_mask.png` (copié par `PUT /api/nadir/defaults`
+`mask_from`, puis à la création). `save_mask` binarise (canal alpha sinon luminance), refuse vide ou au-delà de 60°
+(`MASK_LIMIT`). `GET/PUT/DELETE /api/projects/{pid}/nadir/mask`. Rendu `_mask_blur_layer` : remplissage par diffusion
+(`_fill_known`, push-pull) depuis les pixels hors masque, flou fort, alpha = fondu gaussien (~`FEATHER`). Bande de
+`render` = `mask_band_deg` = point le plus haut du masque + fondu + 2°, arrondie au MCU ; masque vide ou absent =
+photo inchangée, et `_nadir_config` renvoie None. Aperçu en `shape=mask` : vue fixe ±72° (cadre du dessin, `MaskCanvas`).
+
 ## Détection des sauts GPS
 
 `analysis.detect` parcourt les photos géolocalisées en gardant une position de référence. Un déplacement est anormal
@@ -583,7 +592,7 @@ Mécanisme maison, sans dépendance, dans `frontend/src/i18n/` : `fr.ts` (réfé
 
 Alertes ignorées : clés `type:id première-id dernière-nombre` (`issues.issueKey`) dans `meta.ignored_issues` (liste JSON, dans
 `undo.META_KEYS` donc annulable et visible dans l'Historique), `GET/POST …/quality/ignored` ; les messages du Bilan utilisent
-`read:…` / `interval:…`. Les caps gardés restent sur `heading_kept` (`GET …/quality?ignored=1` les renvoie avec `ignored: true`).
+`read:…` / `interval:…`. Les caps gardés restent sur `heading_kept` (`GET …/quality?ignored=1` les renvoie avec `ignored: true`). Clés courtes (jamais tronquées) ; envoi en un seul POST jusqu'à 200 000 clés (6 000 : ~0,05 s).
 `useIssues` sépare `checkPoints` (compteurs, N) et `ignoredIssues` ; `issues.IGNORABLE` exclut `missing` et `unclassified`.
 
 `core/quality.py`, `GET /api/projects/{id}/quality` : calcul à la demande, rien n'est écrit ni modifié (le choix
