@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { api, Project, UndoState } from './api'
+import { useEffect, useRef, useState } from 'react'
+import { api, NadirDefaults, NadirInfo, NadirMode, nadirOf, Project, UndoState } from './api'
 import HeadingSource from './HeadingSource'
 import { Basemap } from './basemaps'
 import { Confirm } from './Dialogs'
@@ -9,6 +9,7 @@ import { OverlaySettings, panoramaxPresets } from './panoramaxLayer'
 // Settings (button ⚙ of the toolbar): display of the map for every ride, heading computation of this project
 export default function SettingsDialog({
   project,
+  photoId,
   overlay,
   onOverlay,
   custom,
@@ -16,16 +17,19 @@ export default function SettingsDialog({
   onHeadingsSaved,
   onHeadingSource,
   onQualitySaved,
+  onNadirSaved,
   onError,
   onClose,
 }: {
   project: Project
+  photoId: number | null // photo shown: used by the nadir preview
   overlay: OverlaySettings
   onOverlay: (o: OverlaySettings) => void
   custom: Basemap[]
   onRemoveBasemap: (id: string) => void
   onHeadingsSaved: () => void
   onHeadingSource: (u?: UndoState) => void
+  onNadirSaved: () => void
   onQualitySaved: () => void // thresholds of the points to check changed: recompute them
   onError: (m: string) => void
   onClose: () => void
@@ -97,6 +101,7 @@ export default function SettingsDialog({
           </Confirm>
         )}
         <QualitySettings key={JSON.stringify(QUALITY_KEYS.map((k) => project.settings[k]))} p={project} onSaved={onQualitySaved} onError={onError} />
+        <NadirSettings p={project} photoId={photoId} onSaved={onNadirSaved} onError={onError} />
         <HeadingSettings key={`${project.settings.heading_min_m}-${project.settings.heading_window_s}`} p={project} onSaved={onHeadingsSaved} onSource={onHeadingSource} onError={onError} />
       </div>
     </div>
@@ -212,6 +217,79 @@ function OverlayUrl({ overlay, onSave }: { overlay: OverlaySettings; onSave: (o:
           {t('common.save')}
         </button>
       </form>
+    </div>
+  )
+}
+
+const NADIR_MODES: NadirMode[] = ['none', 'blur', 'logo']
+
+// Blur or logo at the nadir (bottom pole of the picture), applied by an export in copy mode; defaults for new projects
+function NadirSettings({ p, photoId, onSaved, onError }: { p: Project; photoId: number | null; onSaved: () => void; onError: (m: string) => void }) {
+  const [info, setInfo] = useState<NadirInfo | null>(null)
+  const [d, setD] = useState<NadirDefaults>(() => nadirOf(p))
+  const [shown, setShown] = useState(d) // preview follows the inputs after a short pause
+  const [v, setV] = useState(0) // logo version: reloads the preview
+  const [note, setNote] = useState('')
+  const file = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    api.nadir().then(setInfo, (e) => onError(e.message))
+  }, [v, onError])
+  useEffect(() => {
+    const id = setTimeout(() => setShown(d), 300)
+    return () => clearTimeout(id)
+  }, [d])
+  const reason = !info ? '' : !info.available ? t('settings.nadir.noJpegtran') : p.kind === 'panoramax' ? t('settings.nadir.pnx') : p.media === 'flat' ? t('settings.nadir.flat') : ''
+  const off = !info || !!reason
+  const done = (m: string) => () => setNote(m)
+  const fail = (e: Error) => onError(e.message)
+  const upload = (f: File | undefined) => f && api.uploadNadirLogo(f).then(() => setV((x) => x + 1), fail)
+  return (
+    <div className="small-text nadir-settings">
+      <h3>{t('settings.nadir.title')}</h3>
+      <p className="muted">{t('settings.nadir.help')}</p>
+      {reason && <p className="warn-text">{reason}</p>}
+      <fieldset disabled={off} className="plain">
+        <div className="row wrap">
+          {NADIR_MODES.map((m) => (
+            <label key={m}>
+              <input type="radio" name="nadir-mode" checked={d.nadir_mode === m} onChange={() => setD({ ...d, nadir_mode: m })} /> {t(`settings.nadir.${m}` as Key)}
+            </label>
+          ))}
+        </div>
+        {d.nadir_mode !== 'none' && (
+          <label className="row">
+            {t('settings.nadir.size')}{' '}
+            <input type="range" min={5} max={45} step={1} value={d.nadir_size} onChange={(e) => setD({ ...d, nadir_size: Number(e.target.value) })} aria-label={t('settings.nadir.size')} />{' '}
+            {d.nadir_size}°
+          </label>
+        )}
+        {d.nadir_mode === 'logo' && (
+          <div className="row wrap">
+            {info?.logo ? <img className="nadir-logo" src={`/api/nadir/logo?v=${v}`} alt={t('settings.nadir.logo')} /> : <span className="warn-text">{t('settings.nadir.noLogo')}</span>}
+            <button className="small" onClick={() => file.current?.click()}>
+              {t('settings.nadir.chooseLogo')}
+            </button>
+            <input ref={file} type="file" accept="image/png" hidden onChange={(e) => upload(e.target.files?.[0])} data-testid="nadir-logo-file" />
+            {info?.logo && (
+              <button className="small" onClick={() => api.deleteNadirLogo().then(() => setV((x) => x + 1), fail)}>
+                {t('common.remove')}
+              </button>
+            )}
+          </div>
+        )}
+        {!off && !(shown.nadir_mode === 'logo' && !info?.logo) && (
+          <img className="nadir-preview" src={api.nadirPreviewUrl(p.id, shown, photoId, v)} alt={t('settings.nadir.preview')} title={t('settings.nadir.preview')} />
+        )}
+        <div className="row wrap">
+          <button className="small" onClick={() => api.updateProject(p.id, { settings: d }).then(() => (setNote(t('settings.nadir.saved')), onSaved()), fail)}>
+            {t('common.save')}
+          </button>
+          <button className="small" onClick={() => api.setNadirDefaults(d).then(done(t('settings.nadir.defaultSaved')), fail)}>
+            {t('settings.nadir.asDefault')}
+          </button>
+          {note && <span className="muted">{note}</span>}
+        </div>
+      </fieldset>
     </div>
   )
 }
