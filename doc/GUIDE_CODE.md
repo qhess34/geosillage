@@ -583,7 +583,7 @@ Mécanisme maison, sans dépendance, dans `frontend/src/i18n/` : `fr.ts` (réfé
 
 Alertes ignorées : clés `type:id première-id dernière-nombre` (`issues.issueKey`) dans `meta.ignored_issues` (liste JSON, dans
 `undo.META_KEYS` donc annulable et visible dans l'Historique), `GET/POST …/quality/ignored` ; les messages du Bilan utilisent
-`read:…` / `interval:…`. Les caps gardés restent sur `heading_kept` (`GET …/quality?ignored=1` les renvoie avec `ignored: true`).
+`read:…` / `interval:…`. Les caps gardés restent sur `heading_kept` (`GET …/quality?ignored=1` les renvoie avec `ignored: true`). Clés courtes (jamais tronquées) ; envoi en un seul POST jusqu'à 200 000 clés (6 000 : ~0,05 s).
 `useIssues` sépare `checkPoints` (compteurs, N) et `ignoredIssues` ; `issues.IGNORABLE` exclut `missing` et `unclassified`.
 
 `core/quality.py`, `GET /api/projects/{id}/quality` : calcul à la demande, rien n'est écrit ni modifié (le choix

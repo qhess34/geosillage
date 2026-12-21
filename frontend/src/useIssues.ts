@@ -57,10 +57,12 @@ export function useIssues({
     }
   }, [projectId, photos])
   const everything = useMemo(
-    () =>
-      computeIssues(quality, photos, isPnx).map((i) =>
-        isIgnorable(i.kind) && (i.ignored || ignoredKeys.includes(issueKey(i, photos))) ? { ...i, ignored: true } : { ...i, ignored: false },
-      ),
+    () => {
+      const ign = new Set(ignoredKeys) // thousands of keys: a Set, not includes()
+      return computeIssues(quality, photos, isPnx).map((i) =>
+        isIgnorable(i.kind) && (i.ignored || ign.has(issueKey(i, photos))) ? { ...i, ignored: true } : { ...i, ignored: false },
+      )
+    },
     [quality, photos, isPnx, ignoredKeys],
   )
   // Everything left to check, in the order of the ride (N / Shift+N, step tabs, Bilan); the ignored ones apart
