@@ -188,7 +188,8 @@ Pour le floutage, **Zone dessinée** remplace le disque : sur l'aperçu, *Pincea
 disque. Le dessin est limité à **60° du nadir** (cercle pointillé), il est fixe dans le repère de la caméra (même
 endroit sur toutes les photos), enregistré avec le projet et repris par *Utiliser pour les nouveaux projets*. La zone
 est remplie depuis les couleurs de son bord, floutée, avec un fondu de quelques degrés ; seule la bande du bas, jusqu'au
-point le plus haut de la zone, est réencodée. Une zone vide ne change rien. Le logo reste un disque.
+point le plus haut de la zone, est réencodée. Une zone vide ne change rien. La zone dessinée est montrée en couleur (contour et voile léger) ; *Voir le résultat* la
+masque pour voir l'aperçu flouté seul, *Modifier la zone* la rétablit. Le logo reste un disque.
 
 **Onglets = étapes** (sous la barre d'outils) : une seule navigation, dans l'ordre de travail ; l'onglet ouvert est
 encadré, `1` … `7` y vont au clavier. Chaque étape affiche son état : **✓ vert** (rien à faire), **! orange** (à

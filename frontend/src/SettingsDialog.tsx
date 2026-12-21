@@ -234,6 +234,7 @@ function MaskCanvas({ pid, onChange, children }: { pid: string; onChange: (blob:
   const [tool, setTool] = useState<Tool>('brush')
   const [deg, setDeg] = useState(6) // brush diameter, degrees
   const [poly, setPoly] = useState<[number, number][]>([])
+  const [result, setResult] = useState(false) // true: the overlay is hidden to see the blurred preview alone
   const last = useRef<[number, number] | null>(null)
   const get = () => (store.current ??= Object.assign(document.createElement('canvas'), { width: MV, height: MV }))
   const redraw = (pts: [number, number][] = poly) => {
@@ -241,13 +242,23 @@ function MaskCanvas({ pid, onChange, children }: { pid: string; onChange: (blob:
     const g = cv?.getContext('2d')
     if (!cv || !g) return
     g.clearRect(0, 0, MV, MV)
-    g.globalAlpha = 0.5
+    // light fill + contour of the zone (the contour is the zone grown by 2 px, minus the zone), so the preview shows through
+    const edge = Object.assign(document.createElement('canvas'), { width: MV, height: MV })
+    const eg = edge.getContext('2d')!
+    for (const [dx, dy] of [[-2, 0], [2, 0], [0, -2], [0, 2], [-1.5, -1.5], [1.5, 1.5], [-1.5, 1.5], [1.5, -1.5]]) eg.drawImage(get(), dx, dy)
+    eg.globalCompositeOperation = 'destination-out'
+    eg.drawImage(get(), 0, 0)
+    eg.globalCompositeOperation = 'source-atop'
+    eg.fillStyle = '#e03030'
+    eg.fillRect(0, 0, MV, MV)
+    g.globalAlpha = 0.15
     g.drawImage(get(), 0, 0)
     g.globalCompositeOperation = 'source-atop'
     g.fillStyle = '#e03030'
     g.fillRect(0, 0, MV, MV)
     g.globalCompositeOperation = 'source-over'
     g.globalAlpha = 1
+    g.drawImage(edge, 0, 0)
     g.setLineDash([6, 6])
     g.strokeStyle = '#fff'
     g.beginPath()
@@ -313,7 +324,7 @@ function MaskCanvas({ pid, onChange, children }: { pid: string; onChange: (blob:
     redraw()
   }
   const down = (e: React.PointerEvent) => {
-    if (tool === 'polygon') return
+    if (tool === 'polygon' || result) return
     e.currentTarget.setPointerCapture(e.pointerId)
     last.current = pos(e)
     stroke(last.current, last.current)
@@ -331,7 +342,7 @@ function MaskCanvas({ pid, onChange, children }: { pid: string; onChange: (blob:
     }
   }
   const click = (e: React.MouseEvent) => {
-    if (tool !== 'polygon' || e.detail > 1) return
+    if (tool !== 'polygon' || result || e.detail > 1) return
     const next = [...poly, pos(e)]
     setPoly(next)
     redraw(next)
@@ -356,6 +367,7 @@ function MaskCanvas({ pid, onChange, children }: { pid: string; onChange: (blob:
   return (
     <>
       <p className="muted">{t('settings.nadir.drawHelp')}</p>
+      <p className="muted">{t('settings.nadir.zoneShown')}</p>
       <div className="row wrap">
         {(['brush', 'eraser', 'polygon'] as Tool[]).map((k) => (
           <label key={k}>
@@ -372,10 +384,13 @@ function MaskCanvas({ pid, onChange, children }: { pid: string; onChange: (blob:
         <button className="small" onClick={clear}>
           {t('settings.nadir.clear')}
         </button>
+        <button className="small" onClick={() => setResult(!result)} data-testid="nadir-result">
+          {t(result ? 'settings.nadir.editZone' : 'settings.nadir.seeResult')}
+        </button>
       </div>
       <div className="nadir-draw">
         {children}
-        <canvas ref={view} width={MV} height={MV} data-testid="nadir-canvas" onPointerDown={down} onPointerMove={move} onPointerUp={up} onClick={click} onDoubleClick={close} />
+        <canvas ref={view} width={MV} height={MV} data-testid="nadir-canvas" style={result ? { visibility: 'hidden' } : undefined} onPointerDown={down} onPointerMove={move} onPointerUp={up} onClick={click} onDoubleClick={close} />
       </div>
     </>
   )

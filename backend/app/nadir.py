@@ -19,7 +19,7 @@ import tempfile
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageFilter, JpegImagePlugin
+from PIL import Image, ImageDraw, ImageFilter, JpegImagePlugin
 
 from . import config
 
@@ -286,12 +286,17 @@ def _mask_blur_layer(geo: Geo, band, mask: np.ndarray, strength=0.18):
     inside = m > 0.5
     tha, _ = geo.az_theta_phi()
     az = geo.band_to_az(band)
-    known = ~inside & (tha <= geo.deg_b - 0.5)
+    # holes (erased parts of the zone) are not sources of colour: only the picture around the whole zone is
+    out = Image.fromarray(np.where(inside, 255, 0).astype(np.uint8)).copy()  # copy: writable
+    ImageDraw.floodfill(out, (0, 0), 128)  # the corner of the view is never covered
+    outside = np.asarray(out) == 128
+    known = outside & (tha <= geo.deg_b - 0.5)
     fill = _fill_known(az, known)
     r_eq = math.sqrt(inside.sum() / math.pi) / geo.s  # equivalent radius in degrees
     fill = np.asarray(Image.fromarray(np.clip(fill, 0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(max(1.0, strength * r_eq * geo.s))), np.float32)
     g = np.asarray(Image.fromarray((m * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(FEATHER / 2.5 * geo.s)), np.float32) / 255
-    w = np.maximum(m, _smoothstep(g / 0.5))
+    # soft edge on both sides of the border: a hole shows the picture again, a thin one only partly
+    w = np.where(inside, 1.0, _smoothstep(np.minimum(g, 1 - g) / 0.5))
     return np.dstack([fill * w[..., None], w]).astype(np.float32)
 
 
