@@ -174,3 +174,25 @@ def test_ignoring_alerts_does_not_mark_sequences_modified(project):  # noqa: F81
     assert [tuple(r) for r in stamps()] == before
     client.put(f"/api/projects/{pid}/headings/source", json={"source": "device"})
     assert [tuple(r) for r in stamps()] != before
+
+
+def test_ignore_thousands_of_alerts_at_once(project):  # noqa: F811
+    """More than 5000 alerts ignored in one request (long ride): no 422, keys kept whole, fast; heading ids by chunks."""
+    import time
+
+    client, pid, _, _ = project
+    _clean(pid)
+    url = f"/api/projects/{pid}/quality/ignored"
+    keys = [f"spacing:{100000 + i}-{200000 + i}-{i % 7 + 2}" for i in range(6000)]
+    t0 = time.time()
+    r = client.post(url, json={"keys": keys})
+    assert r.status_code == 200, r.text
+    dt = time.time() - t0
+    print(f"ignore 6000 keys: {dt:.2f}s")
+    assert dt < 5
+    assert client.get(url).json()["keys"] == keys
+    long = "stop:" + "1" * 300  # never truncated by the server
+    assert client.post(url, json={"keys": [long]}).json()["keys"][-1] == long
+    assert len(client.post(url, json={"keys": keys, "ignore": False}).json()["keys"]) == 1
+    ids = list(range(1, 6001))
+    assert client.post(f"/api/projects/{pid}/quality/ignore-headings", json={"photo_ids": ids}).status_code == 200

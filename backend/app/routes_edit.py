@@ -467,7 +467,7 @@ def quality_check(pid: str, ignored: bool = False):
 
 
 class IgnoredIn(BaseModel):
-    keys: list[str] = Field(min_length=1, max_length=5000)
+    keys: list[str] = Field(min_length=1, max_length=200_000)  # one key per alert: a long ride can have thousands
     ignore: bool = True
 
 
@@ -483,12 +483,12 @@ def quality_set_ignored(pid: str, body: IgnoredIn):
     """Ignore alerts, or report them again (ignore=false); undoable, listed in the history."""
     with db.open_project(pid) as conn:
         with undo.undoable(conn, "Alerte ignorée" if body.ignore else "Alerte à nouveau signalée"):
-            keys = quality.set_ignored(conn, [k[:200] for k in body.keys], body.ignore)
+            keys = quality.set_ignored(conn, body.keys, body.ignore)
         return {"keys": keys, "undo": undo.state(conn)}
 
 
 class IgnoreHeadingsIn(BaseModel):
-    photo_ids: list[int] = Field(min_length=1)
+    photo_ids: list[int] = Field(min_length=1, max_length=1_000_000)
     ignore: bool = True
 
 
