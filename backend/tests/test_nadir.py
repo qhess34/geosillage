@@ -6,6 +6,7 @@ import io
 import struct
 import subprocess
 
+import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
@@ -220,3 +221,67 @@ def test_export_with_drawn_zone(samples, tmp_path):
             assert exporter._nadir_config(conn, "copy", pid)[3] == nadir.mask_path(pid)
         rep = _export(c, pid, tmp_path / "out")
         assert rep["nadir"] == "blur" and rep["nadir_applied"] == rep["count"] > 0 and rep["nadir_failed"] == {}
+
+
+def _zone(*ops):
+    """Float mask (576 x 576) from (kind, box, fill) ops in mask pixels, kind ellipse; fill 255 = covered, 0 = erased."""
+    from PIL import ImageDraw
+
+    im = Image.new("L", (nadir.MASK_PX, nadir.MASK_PX), 0)
+    d = ImageDraw.Draw(im)
+    for box, fill in ops:
+        d.ellipse(box, fill=fill)
+    return np.asarray(im, np.float32) / 255
+
+
+def _view_layer(mask):
+    """Composite of the drawn-zone layer over a noisy 150..210 band, and the band seen on the same view."""
+    geo = nadir.Geo(1024, 512, nadir.MASK_VIEW)
+    band = (np.random.default_rng(1).random((geo.Hb, 1024, 3)) * 60 + 150).astype(np.float32)
+    lay = nadir._mask_blur_layer(geo, band, mask)
+    az = geo.band_to_az(band)
+    tha, _ = geo.az_theta_phi()
+    return lay, az, lay[..., :3] + az * (1 - lay[..., 3:]), tha < geo.deg_b - 1
+
+
+c = nadir.MASK_PX / 2
+ZONES = {
+    "ring": [((c - 100, c - 100, c + 100, c + 100), 255), ((c - 40, c - 40, c + 40, c + 40), 0)],
+    "holes": [((c - 100, c - 100, c + 100, c + 100), 255), ((c - 60, c - 10, c - 40, c + 10), 0), ((c + 30, c + 30, c + 50, c + 50), 0)],
+    "pieces": [((c - 150, c - 30, c - 60, c + 30), 255), ((c + 60, c - 30, c + 150, c + 30), 255), ((c - 20, c - 130, c + 20, c - 90), 255)],
+}
+
+
+@pytest.mark.parametrize("name", list(ZONES))
+def test_drawn_zone_holes_and_pieces_have_no_stray_pixels(name):
+    mask = _zone(*ZONES[name])
+    lay, az, out, ok = _view_layer(mask)
+    m = nadir._mask_on_view(nadir.Geo(1024, 512, nadir.MASK_VIEW), mask)
+    assert out[ok].min() >= 149 and out[ok].max() <= 211  # no black: only colours of the picture
+    far = lay[..., 3] == 0
+    assert np.allclose(out[far & ok], az[far & ok], atol=1e-3)  # outside the zone and its fade: the picture itself
+    # the deep part of an erased hole (or of the gap between pieces) shows the picture, not a fill
+    if name == "ring":
+        hole = np.hypot(*(np.mgrid[0 : m.shape[0], 0 : m.shape[1]] - (m.shape[0] - 1) / 2)) < 12
+        assert lay[..., 3][hole].max() < 0.2
+
+
+def test_drawn_zone_thin_erased_stroke_shows_the_picture_and_does_not_darken_the_fill():
+    from PIL import ImageDraw
+
+    im = Image.new("L", (nadir.MASK_PX, nadir.MASK_PX), 0)
+    d = ImageDraw.Draw(im)
+    d.ellipse((c - 100, c - 100, c + 100, c + 100), fill=255)
+    d.line((c - 60, c, c + 60, c), fill=0, width=24)  # erased stroke through the zone
+    mask = np.asarray(im, np.float32) / 255
+    geo = nadir.Geo(1024, 512, nadir.MASK_VIEW)
+    band = (np.random.default_rng(2).random((geo.Hb, 1024, 3)) * 60 + 150).astype(np.float32)
+    az = geo.band_to_az(band)
+    m = nadir._mask_on_view(geo, mask)
+    dark = (m < 0.5) & (np.abs(np.mgrid[0 : geo.N, 0 : geo.N][0] - geo.c) < 3) & (np.abs(np.mgrid[0 : geo.N, 0 : geo.N][1] - geo.c) < 40)
+    band2 = geo.az_to_band(np.where(dark[..., None], 5.0, az).astype(np.float32))  # dark picture under the stroke only
+    lay = nadir._mask_blur_layer(geo, band2, mask)
+    assert lay[int(geo.c), int(geo.c), 3] < 0.2  # the middle of the stroke lets the picture through
+    zone = (m > 0.99) & ~dark
+    fill = lay[..., :3][zone] / lay[..., 3:][zone]
+    assert fill.min() > 100  # the dark stroke contents did not leak into the colours covering the zone

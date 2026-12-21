@@ -42,7 +42,7 @@ test('nadir : zone dessinée (pinceau, gomme, polygone), aperçu et enregistreme
   const cv = sec.getByTestId('nadir-canvas')
   await expect(cv).toBeVisible()
   await expect(sec).toContainText('60°')
-  const box = (await cv.boundingBox())!
+  let box = (await cv.boundingBox())!
   const at = (fx: number, fy: number) => ({ x: box.x + box.width * fx, y: box.y + box.height * fy })
   const mask = async () => request.get(`/api/projects/${pid}/nadir/mask`)
   // brush: a stroke near the centre is stored by the server
@@ -53,6 +53,11 @@ test('nadir : zone dessinée (pinceau, gomme, polygone), aperçu et enregistreme
   await expect.poll(async () => (await mask()).status()).toBe(200)
   const preview = sec.getByRole('img', { name: /Aperçu/ })
   await expect.poll(() => preview.evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth)).toBe(360)
+  const refresh = async () => {
+    await cv.scrollIntoViewIfNeeded()
+    box = (await cv.boundingBox())!
+  }
+  await refresh()
   // polygon: vertices then double-click
   await sec.getByLabel('Polygone').check()
   for (const [x, y] of [[0.4, 0.4], [0.6, 0.4], [0.6, 0.6]]) await page.mouse.click(at(x, y).x, at(x, y).y)
@@ -61,6 +66,7 @@ test('nadir : zone dessinée (pinceau, gomme, polygone), aperçu et enregistreme
   await sec.getByLabel('Gomme').check()
   await sec.getByLabel('Taille du pinceau').fill('30')
   for (const f of [0.4, 0.5, 0.6]) {
+    await refresh()
     await page.mouse.move(at(0.3, f).x, at(0.3, f).y)
     await page.mouse.down()
     await page.mouse.move(at(0.7, f).x, at(0.7, f).y, { steps: 8 })
@@ -70,6 +76,7 @@ test('nadir : zone dessinée (pinceau, gomme, polygone), aperçu et enregistreme
   await expect.poll(async () => (await mask()).status()).toBe(404)
   // draw again, save, back to the disc
   await sec.getByLabel('Pinceau', { exact: true }).check()
+  await refresh()
   await page.mouse.move(at(0.5, 0.5).x, at(0.5, 0.5).y)
   await page.mouse.down()
   await page.mouse.move(at(0.52, 0.55).x, at(0.52, 0.55).y, { steps: 3 })
@@ -80,4 +87,43 @@ test('nadir : zone dessinée (pinceau, gomme, polygone), aperçu et enregistreme
   expect((await (await request.get(`/api/projects/${pid}`)).json()).settings.nadir_shape).toBe('mask')
   await sec.getByRole('button', { name: 'Revenir au disque' }).click()
   await expect(sec.getByTestId('nadir-canvas')).toHaveCount(0)
+})
+
+test('nadir : gomme au milieu de la zone, bouton Voir le résultat', async ({ page, request }) => {
+  const pid = await newProject(request, 'Trou du nadir')
+  await openProject(page, 'Trou du nadir')
+  await page.getByRole('button', { name: /Réglages/ }).click()
+  const sec = page.locator('.nadir-settings')
+  await sec.getByLabel('Floutage').check()
+  await sec.getByLabel('Zone dessinée').check()
+  await expect(sec).toContainText('floutée à l\'export')
+  const cv = sec.getByTestId('nadir-canvas')
+  let box = (await cv.boundingBox())!
+  const at = (fx: number, fy: number) => ({ x: box.x + box.width * fx, y: box.y + box.height * fy })
+  const stroke = async (fx1: number, fy1: number, fx2: number, fy2: number) => {
+    await cv.scrollIntoViewIfNeeded() // the whole frame must be inside the window for the mouse
+    box = (await cv.boundingBox())!
+    await page.mouse.move(at(fx1, fy1).x, at(fx1, fy1).y)
+    await page.mouse.down()
+    await page.mouse.move(at(fx2, fy2).x, at(fx2, fy2).y, { steps: 6 })
+    await page.mouse.up()
+  }
+  await sec.getByLabel('Taille du pinceau').fill('20')
+  await stroke(0.35, 0.5, 0.65, 0.5)
+  await expect.poll(async () => (await request.get(`/api/projects/${pid}/nadir/mask`)).status()).toBe(200)
+  await sec.getByLabel('Gomme').check()
+  await sec.getByLabel('Taille du pinceau').fill('6')
+  await stroke(0.5, 0.46, 0.5, 0.54) // a hole in the middle of the zone
+  await expect.poll(async () => (await request.get(`/api/projects/${pid}/nadir/mask`)).status()).toBe(200)
+  const px = async (fx: number, fy: number) =>
+    cv.evaluate((c: HTMLCanvasElement, [x, y]) => Array.from(c.getContext('2d')!.getImageData(Math.round(x * c.width), Math.round(y * c.height), 1, 1).data), [fx, fy])
+  expect((await px(0.5, 0.5))[3]).toBe(0) // the hole is clear on the overlay, not filled
+  expect((await px(0.4, 0.5))[3]).toBeLessThan(80) // the zone is a light fill, the preview stays readable
+  // see the result: the overlay is hidden, then back to editing
+  await sec.getByTestId('nadir-result').click()
+  await expect(cv).toBeHidden()
+  await expect(sec.getByTestId('nadir-result')).toHaveText('Modifier la zone')
+  await sec.getByTestId('nadir-result').click()
+  await expect(cv).toBeVisible()
+  await expect(sec.getByTestId('nadir-result')).toHaveText('Voir le résultat')
 })
