@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.gzip import GZipMiddleware
 from pydantic import BaseModel, Field, ValidationError
 
-from . import config, db, exporter, i18n, importer, jobs, panoramax, routes_edit, routes_publish, undo
+from . import config, db, exporter, i18n, importer, jobs, nadir, panoramax, routes_edit, routes_publish, undo
 from .core import analysis, headings
 from .exif import reader
 
@@ -19,6 +19,8 @@ from .exif import reader
 @asynccontextmanager
 async def lifespan(app):
     config.ensure_dirs()
+    if not nadir.available():
+        print("jpegtran introuvable (paquet libjpeg-turbo-progs) : floutage / logo au nadir désactivés", flush=True)
     # Restore state after a restart: interrupted jobs, pending thumbnails
     for p in db.list_projects():
         with db.open_project(p["id"]) as conn:
@@ -75,6 +77,13 @@ class SettingsIn(BaseModel):
     spacing_m: float | None = Field(default=None, gt=0, le=1000)
     dop_max: float | None = Field(default=None, gt=0, le=50)
     heading_diff: float | None = Field(default=None, ge=10, le=180)
+    nadir_mode: str | None = Field(default=None, pattern="^(none|blur|logo)$")  # applied by an export in copy mode
+    nadir_size: float | None = Field(default=None, ge=nadir.SIZE_MIN, le=nadir.SIZE_MAX)
+
+
+class NadirDefaultsIn(BaseModel):
+    nadir_mode: str = Field(pattern="^(none|blur|logo)$")
+    nadir_size: float = Field(ge=nadir.SIZE_MIN, le=nadir.SIZE_MAX)
 
 
 # Names of the settings and wording of their limits in error messages (shown to the user)
@@ -89,6 +98,8 @@ SETTING_LABELS = {
     "spacing_m": "grand écart (m)",
     "dop_max": "précision GPS (DOP)",
     "heading_diff": "écart de cap (°)",
+    "nadir_mode": "nadir",
+    "nadir_size": "taille du nadir (°)",
 }
 _LIMITS = {"greater_than_equal": ("ge", "au moins"), "greater_than": ("gt", "plus de"), "less_than_equal": ("le", "au plus"), "less_than": ("lt", "moins de")}
 
@@ -99,6 +110,8 @@ def _setting_error(x: dict) -> str:
         key, words = _LIMITS[x["type"]]
         limit = x.get("ctx", {}).get(key)
         return f"{name} : {words} {limit:g}" if isinstance(limit, (int, float)) else f"{name} : {words} {limit}"
+    if x["type"] == "string_pattern_mismatch":
+        return f"{name} : réglage inconnu"
     if x["type"] == "extra_forbidden":
         return f"{name} : réglage inconnu"
     return f"{name} : nombre attendu"
@@ -116,7 +129,7 @@ def projects_list():
 
 @app.post("/api/projects", status_code=201)
 def projects_create(body: ProjectIn):
-    pid = db.create_project(body.name.strip())
+    pid = db.create_project(body.name.strip(), meta={"settings": nadir.get_defaults()})  # global defaults
     return {"id": pid}
 
 
@@ -156,11 +169,80 @@ def project_update(pid: str, body: dict):
                 s = SettingsIn(**body["settings"]).model_dump(exclude_none=True)
             except ValidationError as e:  # a value out of range: refused (in French), not a server error
                 raise HTTPException(422, "Réglage invalide : " + " ; ".join(i18n.tr(_setting_error(x)) for x in e.errors()))
+            if s.get("nadir_mode", "none") != "none" and _nadir_refusal(conn):
+                raise HTTPException(400, _nadir_refusal(conn))
             db.set_meta(conn, "settings", {**(db.get_meta(conn, "settings", {}) or {}), **s})
-            analysis.run(conn)
-            headings.recompute(conn)
-            undo.touch_all(conn)  # headings may have changed everywhere
+            if set(s) - set(nadir.DEFAULTS):  # nadir only: nothing to recompute
+                analysis.run(conn)
+                headings.recompute(conn)
+                undo.touch_all(conn)  # headings may have changed everywhere
     return project_get(pid)
+
+
+def _nadir_refusal(conn) -> str | None:
+    if db.get_meta(conn, "kind", "ride") == "panoramax":
+        return "Nadir impossible dans un projet Panoramax (photos restées sur l'instance)"
+    if db.get_meta(conn, "media") == "flat":
+        return "Nadir réservé aux photos 360°"
+    return None
+
+
+@app.get("/api/nadir")
+def nadir_get():
+    return {"available": nadir.available(), "logo": nadir.logo_path().is_file(), "defaults": nadir.get_defaults()}
+
+
+@app.put("/api/nadir/defaults")
+def nadir_defaults(body: NadirDefaultsIn):
+    return nadir.set_defaults(body.model_dump())
+
+
+@app.get("/api/nadir/logo")
+def nadir_logo():
+    if not nadir.logo_path().is_file():
+        raise HTTPException(404, "Aucun logo")
+    return FileResponse(nadir.logo_path(), media_type="image/png", headers={"Cache-Control": "no-cache"})
+
+
+@app.put("/api/nadir/logo", status_code=204)
+async def nadir_logo_put(request: Request):
+    try:
+        nadir.save_logo(await request.body())
+    except nadir.NadirError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.delete("/api/nadir/logo", status_code=204)
+def nadir_logo_delete():
+    nadir.logo_path().unlink(missing_ok=True)
+
+
+def _nadir_preview(src, mode: str, size: float) -> Response:
+    if mode not in nadir.MODES or not nadir.SIZE_MIN <= size <= nadir.SIZE_MAX:
+        raise HTTPException(400, "Réglage du nadir invalide")
+    try:
+        data = nadir.preview(src, mode, size, nadir.logo_path())
+    except nadir.NadirError as e:
+        raise HTTPException(400, str(e))
+    return Response(data, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/nadir/preview")
+def nadir_preview_sample(mode: str = "blur", size: float = 25.0):
+    return _nadir_preview(None, mode, size)
+
+
+@app.get("/api/projects/{pid}/nadir/preview")
+def nadir_preview(pid: str, mode: str = "blur", size: float = 25.0, photo: int | None = None):
+    """View of the nadir on a 360° photo of the project (the given one, else the first), else on a sample."""
+    src = None
+    with db.open_project(pid) as conn:
+        if db.get_meta(conn, "kind", "ride") != "panoramax":
+            q = "SELECT path FROM photo WHERE is_360 = 1 AND dup_of IS NULL" + (" AND id = ?" if photo else "") + " ORDER BY idx LIMIT 1"
+            row = conn.execute(q, (photo,) if photo else ()).fetchone()
+            if row and Path(row[0]).is_file():
+                src = Path(row[0])
+    return _nadir_preview(src, mode, size)
 
 
 @app.delete("/api/projects/{pid}", status_code=204)
