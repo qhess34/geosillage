@@ -918,6 +918,10 @@ export const fr = {
   'exp.histMoved': ' · photos sources déplacées',
   'exp.histInPlace': ' · photos sources modifiées sur place',
   'exp.foreign': '{n} autre(s) JPEG dans le dossier, hors séquence (ex. {ex})',
+  'exp.nadirOn': 'Nadir : {what} appliqué aux copies (Réglages). Seule la bande du bas est réencodée.',
+  'exp.nadirOff': 'Nadir ({what}) non appliqué : seulement en mode Copier, les photos d\'origine ne sont jamais modifiées.',
+  'exp.nadirDone': 'Nadir ({what}) : {n} photo(s)',
+  'exp.nadirFailed': 'Nadir non appliqué sur {n} photo(s), copiées sans',
   'exp.problems': '{n} problème(s) de vérification',
   'exp.folderTitle': "Dossier d'export",
 

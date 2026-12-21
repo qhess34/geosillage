@@ -350,6 +350,9 @@ export interface ExportRecord {
     mode?: ExportMode
     problems: Record<string, string>
     panoramax_compat: boolean
+    nadir?: NadirMode | null // blur / logo applied (copy mode)
+    nadir_applied?: number
+    nadir_failed?: Record<string, string> // photos copied without the nadir, with the reason
   }
 }
 

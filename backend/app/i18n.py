@@ -166,6 +166,9 @@ EN: dict[str, str] = {
     "{n} séquence(s) exportée(s) (sur place)": "{n} sequence(s) exported (in place)",
     "{n} séquence(s) exportée(s) dans {out} — {b} problème(s)": "{n} sequence(s) exported to {out} — {b} problem(s)",
     "{n} séquence(s) exportée(s) (sur place) — {b} problème(s)": "{n} sequence(s) exported (in place) — {b} problem(s)",
+    "{n} séquence(s) exportée(s) dans {out} — nadir non appliqué sur {k} photo(s)": "{n} sequence(s) exported to {out} — nadir not applied on {k} picture(s)",
+    "{n} séquence(s) exportée(s) dans {out} — nadir non appliqué sur {k} photo(s) — {b} problème(s)":
+        "{n} sequence(s) exported to {out} — nadir not applied on {k} picture(s) — {b} problem(s)",
     "Séquence coupée": "Sequence cut",
     "Séquence créée": "Sequence created",
     "Séquence créée et coupée": "Sequence created and cut",

@@ -19,3 +19,15 @@ test('export : « Tout cocher » bascule en « Tout décocher » quand tout est 
   await expect(boxes.first()).toBeChecked()
   await expect(page.getByRole('button', { name: 'Tout décocher' })).toBeVisible()
 })
+
+test('export : nadir appliqué en mode Copier seulement', async ({ page, request }) => {
+  await newProject(request, 'Export nadir', { nadir_size: 20 })
+  const pid = (await (await request.get('/api/projects')).json()).find((p: { name: string }) => p.name === 'Export nadir').id
+  await request.patch(`/api/projects/${pid}`, { data: { settings: { nadir_mode: 'blur' } } })
+  await openProject(page, 'Export nadir')
+  await tab(page, 'Export').click()
+  const note = page.getByTestId('export-nadir')
+  await expect(note).toContainText('Floutage appliqué aux copies')
+  await page.locator('fieldset.modes input[type=radio]').nth(1).check() // Déplacer
+  await expect(note).toContainText('non appliqué : seulement en mode Copier')
+})
