@@ -384,7 +384,7 @@ export interface FsListing {
   parent: string | null
   dirs: string[]
   jpeg_count: number
-  files: { name: string; size: number | null }[] // JPEGs of this folder (first ones), shown only
+  files: { name: string; size: number | null; mtime?: number | null }[] // JPEGs of this folder (first ones), shown only
 }
 
 async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
@@ -419,10 +419,11 @@ export const api = {
   deleteNadirLogo: () => req<void>('DELETE', '/api/nadir/logo'),
   nadirPreviewUrl: (pid: string, d: NadirDefaults, photo: number | null, v: number) =>
     `/api/projects/${pid}/nadir/preview?mode=${d.nadir_mode}&size=${d.nadir_size}${photo != null ? `&photo=${photo}` : ''}&v=${v}`,
-  importCheck: (id: string, paths: string[], media?: '360' | 'flat') =>
-    req<{ media: '360' | 'flat' | 'mixed' | null; ask: boolean }>('POST', `/api/projects/${id}/import/check`, { paths, media }),
-  importPaths: (id: string, paths: string[], media?: '360' | 'flat') =>
-    req<{ job_id: string }>('POST', `/api/projects/${id}/import`, { paths, media }),
+  importCheck: (id: string, paths: string[], exclude: string[], media?: '360' | 'flat') =>
+    req<{ media: '360' | 'flat' | 'mixed' | null; ask: boolean }>('POST', `/api/projects/${id}/import/check`, { paths, exclude, media }),
+  importPaths: (id: string, paths: string[], exclude: string[], media?: '360' | 'flat') =>
+    req<{ job_id: string }>('POST', `/api/projects/${id}/import`, { paths, exclude, media }),
+  fsCount: (paths: string[], exclude: string[]) => req<{ count: number }>('POST', '/api/fs/count', { paths, exclude }),
   checkFiles: (id: string) => req<{ job_id: string }>('POST', `/api/projects/${id}/check-files`),
   retryThumbs: (id: string) => req<{ job_id: string }>('POST', `/api/projects/${id}/thumbnails?retry_failed=true`),
   cancelJob: (id: string, job: string) => req<unknown>('POST', `/api/projects/${id}/jobs/${job}/cancel`),

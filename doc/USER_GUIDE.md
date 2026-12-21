@@ -116,10 +116,12 @@ The project name is used to name the exported folders (`<name>_1`, `<name>_2`…
 **Photos are not copied**: the project keeps the path of each photo, the metadata read and your corrections.
 Deleting a project does not touch the photos.
 
-**Import** (toolbar button): choose one or several folders; sub-folders are scanned (`100GOPRO`, `101GOPRO`…). To
-browse: click a row to enter the sub-folder, click an element of the path (at the top) or ↑ to go up, or type a path then *Open*;
-*+ Add* (or *Add this folder*) puts it in the list to import. The photos of the open folder are shown in grey below the
-sub-folders, for information (import is done by folder). A photo already imported is not imported twice. The import
+**Import** (toolbar button): a **tree with check boxes**. Ticking a folder takes all its photos (sub-folders included:
+`100GOPRO`, `101GOPRO`…); expand it (▸) to list its photos (name, date, size) and tick or untick them one by one. A
+folder only partly ticked shows as "partial". You can tick in several folders at once (a sequence spread over several
+folders). *Select all* / *Select none* (one button) acts on the displayed folder; ↑ or a typed path then *Open* change
+folder without losing the selection. The number of selected photos is always shown, and on the *Import N photos* button.
+A folder's content is read only when it is expanded. Drag and drop of photos is not available (planned). A photo already imported is not imported twice. The import
 reads the EXIF then creates the thumbnails in the background: the map is usable before it ends.
 
 **Import** tab (figures of the ride): number of photos, period, anomalies detected:
