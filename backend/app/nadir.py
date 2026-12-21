@@ -168,7 +168,7 @@ def _circ_gauss(a, sigma):
 
 # ------------------------------------------------------------------ layers (premultiplied RGB + alpha, N x N)
 def _blur_layer(geo: Geo, band, R: float, ring=4.0, sigma_deg=1.5, strength=0.18):
-    """Street View-like blur: mean colour of a ring [R, R+ring] per azimuth, stretched towards the centre."""
+    """Nadir blur: mean colour of a ring [R, R+ring] per azimuth, stretched towards the centre."""
     th, _ = geo.band_theta_phi()
     rows = (th[:, 0] >= R) & (th[:, 0] <= R + ring)
     c = band[rows].mean(0) if rows.any() else band[:1].mean(0)

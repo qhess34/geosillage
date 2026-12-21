@@ -167,7 +167,7 @@ time window, for this project; *Save and recompute*), thresholds of the *Points 
 interface **Language** (French or English; by default the browser's; it also applies to the server messages).
 
 **Nadir: blur or logo** (⚙ Settings, 360° pictures): *None*, *Blur* (colours of the surrounding ground stretched
-towards the centre, Street View-like) or *Logo* (a PNG picture, transparency kept, a single logo for all rides), with
+towards the centre, then blurred) or *Logo* (a PNG picture, transparency kept, a single logo for all rides), with
 the *Size* (radius in degrees). The covered area is centred on the **bottom pole of the picture**, under the camera
 (pole, helmet), regardless of pitch. The **preview** shows the view looking down on the picture shown (else the first
 one, or a sample picture). *Save* applies to this project; *Use for new projects* makes it the default. Applied

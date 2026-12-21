@@ -172,7 +172,7 @@ minimale et fenêtre de temps, pour ce projet ; *Enregistrer et recalculer*) et 
 anglais ; par défaut celle du navigateur ; s'applique aussi aux messages du serveur).
 
 **Nadir : floutage ou logo** (⚙ Réglages, photos 360°) : *Aucun*, *Floutage* (couleurs du sol autour étirées vers le
-centre, façon Street View) ou *Logo* (une image PNG, transparence conservée, un seul logo pour toutes les sorties),
+centre puis floutées) ou *Logo* (une image PNG, transparence conservée, un seul logo pour toutes les sorties),
 avec la *Taille* (rayon en degrés). La zone couverte est centrée sur le **pôle bas de l'image**, sous la caméra
 (perche, casque), sans tenir compte du tangage. L'**aperçu** montre la vue vers le bas sur la photo affichée (sinon
 la première, ou une image d'exemple). *Enregistrer* vaut pour ce projet ; *Utiliser pour les nouveaux projets* en
