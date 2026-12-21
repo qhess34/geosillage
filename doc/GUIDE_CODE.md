@@ -500,7 +500,7 @@ fixe dans le repère caméra, un par projet `<DATA_DIR>/nadir_masks/<pid>.png` (
 avec le projet) ; défaut des nouveaux projets `<DATA_DIR>/nadir_mask.png` (copié par `PUT /api/nadir/defaults`
 `mask_from`, puis à la création). `save_mask` binarise (canal alpha sinon luminance), refuse vide ou au-delà de 60°
 (`MASK_LIMIT`). `GET/PUT/DELETE /api/projects/{pid}/nadir/mask`. Rendu `_mask_blur_layer` : remplissage par diffusion
-(`_fill_known`, push-pull) depuis les pixels hors masque, flou fort, alpha = fondu gaussien (~`FEATHER`). Bande de
+(`_fill_known`, push-pull) depuis les pixels hors masque (trous de gomme exclus : seul le contour extérieur de la zone fournit les couleurs ; un trou laisse revoir la photo, fondu des deux côtés), flou fort, alpha = fondu gaussien (~`FEATHER`). Bande de
 `render` = `mask_band_deg` = point le plus haut du masque + fondu + 2°, arrondie au MCU ; masque vide ou absent =
 photo inchangée, et `_nadir_config` renvoie None. Aperçu en `shape=mask` : vue fixe ±72° (cadre du dessin, `MaskCanvas`).
 
