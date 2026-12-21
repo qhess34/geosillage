@@ -529,6 +529,15 @@ Les problèmes sont aussi marqués **en orange en haut de la timeline** :
   cap, Panoramax ne peut pas orienter la photo : corriger les positions voisines (le cap est recalculé), saisir le cap
   à la main (onglet *Positions et sens*), ou exclure.
 
+**Ignorer une alerte, la retrouver.** Arrêts, grands écarts, précision GPS, caps loin du calculé, sauts GPS et photos sans
+sens de déplacement peuvent être ignorés : bouton **Ignorer** sur l'alerte, **Ignorer toutes** pour tout le type
+(confirmation), ou clic droit sur des photos de la carte / de la frise. Une alerte ignorée ne compte plus dans les étapes
+ni dans le Bilan (ligne *Alertes ignorées*). **Afficher les ignorées** (case de la liste ou du Bilan) les montre grisées,
+avec **Ne plus ignorer**. Une alerte ignorée est reconnue par son type et ses photos : si les photos ou leur nombre
+changent, elle réapparaît. Dans le Bilan, les messages de lecture des photos et l'intervalle irrégulier se *masquent* de
+même. **Non ignorables** : photos sans position (Panoramax refuse une photo sans GPS : les placer ou les exclure) et
+photos non classées (ni exportées ni publiées : les classer ou les exclure). `Ctrl+Z` annule, l'*Historique* le journalise.
+
 Les valeurs ci-dessus sont celles par défaut : elles se règlent pour chaque projet dans **⚙ Réglages**, section
 *Points à vérifier* (nombre de photos et distance d'un arrêt, grand écart, DOP, écart de cap).
 

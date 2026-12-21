@@ -228,6 +228,8 @@ EN: dict[str, str] = {
     "Cap manuel": "Manual heading",
     "Retour au cap calculé": "Back to computed heading",
     "Cap gardé": "Heading kept",
+    "Alerte ignorée": "Alert ignored",
+    "Alerte à nouveau signalée": "Alert reported again",
     "Cap à nouveau signalé": "Heading flagged again",
     "Rotation de {a}° de {n} photo(s)": "Rotation of {a}° of {n} photo(s)",
     "Sens de déplacement fixé ({v}°) sur {n} photo(s)": "Travel direction set ({v}°) on {n} photo(s)",

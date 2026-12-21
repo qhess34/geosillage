@@ -273,13 +273,20 @@ export default function ProjectView({ projectId, onBack }: { projectId: string; 
     setQuality,
     checkPoints,
     issuesByStep,
+    ignoredByStep,
+    ignoredIssues,
+    ignoredKeys,
+    showIgnored,
+    setShowIgnored,
+    setIgnored,
+    ignoreAllOfKind,
     focusPoint,
     setFocusPoint,
     focusLive,
     stopAdj,
     setStopAdj,
     focusOn,
-    ignoreHeadings,
+    setIgnoredKeys,
     fixIssue,
     askInterpolateAll,
     confirmInterp,
@@ -514,6 +521,9 @@ export default function ProjectView({ projectId, onBack }: { projectId: string; 
       openValueDlg: setValueDlg,
       confirmYawReset: setYawReset,
       applyState,
+      activeIssues: checkPoints,
+      ignoreIssues: (l, ign) => setIgnored(l, ign),
+      ignoreAllOfKind,
       clearSelection: () => {
         setRange(null)
         setSeqStart(null)
@@ -615,7 +625,11 @@ export default function ProjectView({ projectId, onBack }: { projectId: string; 
           current={focusPoint}
           duplicates={project.summary.duplicates}
           onPick={focusOn}
-          onIgnore={(i: Issue) => ignoreHeadings(photos.slice(i.start, i.end + 1).filter((p) => !p.excluded).map((p) => p.id))}
+          ignored={ignoredByStep[step]}
+          showIgnored={showIgnored}
+          onShowIgnored={setShowIgnored}
+          onIgnore={(i: Issue, was: boolean) => setIgnored([i], !was)}
+          onIgnoreAll={ignoreAllOfKind}
           onInterpolateAll={askInterpolateAll}
         />
       )}
@@ -697,7 +711,7 @@ export default function ProjectView({ projectId, onBack }: { projectId: string; 
         project={project}
         photos={photos}
         sequences={sequences}
-        quality={quality}
+        issues={checkPoints}
         tab={tab}
         onTab={setTab}
       />
@@ -962,6 +976,7 @@ export default function ProjectView({ projectId, onBack }: { projectId: string; 
                   dups: issuesByStep.dups.length ? () => setTab('dups') : null,
                   excluded: showExcluded ? null : () => setShowExcluded(true),
                 }}
+                ignore={{ keys: ignoredKeys, count: ignoredIssues.length, show: showIgnored, onShow: setShowIgnored, set: (keys, ign) => setIgnoredKeys(keys, ign) }}
                 projectId={projectId}
                 project={project}
                 isPnx={isPnx} onRefresh={refresh} onSettings={() => setShowSettings(true)} onPhoto={setSelected} />

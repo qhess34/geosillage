@@ -502,6 +502,15 @@ The problems are also marked **in orange at the top of the timeline**:
   whole stretch. Without a heading, Panoramax cannot orient the photo: fix the neighbouring positions (the heading is
   recomputed), enter the heading by hand (*Positions and direction* tab), or exclude.
 
+**Ignoring an alert, finding it again.** Stops, large gaps, GPS precision, headings far from the computed one, GPS jumps
+and photos without direction of travel can be ignored: **Ignore** button on the alert, **Ignore all** for the whole type
+(confirmation), or right-click on photos of the map / timeline. An ignored alert no longer counts in the steps or in the
+Summary (*Ignored alerts* row). **Show ignored** (checkbox of the list or of the Summary) lists them greyed out, with
+**Stop ignoring**. An ignored alert is identified by its type and its photos: if the photos or their number change, it
+comes back. In the Summary, the photo-reading messages and the irregular interval can be *hidden* the same way.
+**Not ignorable**: photos without a position (Panoramax refuses a photo without GPS: place or exclude them) and
+unclassified photos (neither exported nor published: classify or exclude them). `Ctrl+Z` undoes, the *History* logs it.
+
 The values above are the defaults: they are set for each project in **⚙ Settings**, *Points to check* section
 (number of photos and distance of a stop, large gap, DOP, heading difference).
 
