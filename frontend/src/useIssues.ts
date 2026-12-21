@@ -42,16 +42,19 @@ export function useIssues({
   const [quality, setQuality] = useState<QualityIssue[]>([])
   const [confirmInterp, setConfirmInterp] = useState<number[] | null>(null) // photos to place between their neighbours
 
-  // points to check, recomputed whenever the photos change (positions, exclusions, headings)
-  useEffect(() => {
-    if (photos.length) api.quality(projectId).then(setQuality, () => undefined)
-    else setQuality([])
-  }, [projectId, photos])
   // Alerts ignored by the user (keys, see issueKey); headings kept come flagged by the backend
   const [ignoredKeys, setIgnoredKeys] = useState<string[]>([])
   const [showIgnored, setShowIgnored] = useState(false)
+  // points to check and ignored keys, reloaded together whenever the photos change (positions, exclusions, headings,
+  // undo / redo / history); an older response never overwrites a newer one
   useEffect(() => {
-    api.ignoredIssues(projectId).then((r) => setIgnoredKeys(r.keys), () => undefined)
+    let stale = false
+    if (photos.length) api.quality(projectId).then((q) => !stale && setQuality(q), () => undefined)
+    else setQuality([])
+    api.ignoredIssues(projectId).then((r) => !stale && setIgnoredKeys(r.keys), () => undefined)
+    return () => {
+      stale = true
+    }
   }, [projectId, photos])
   const everything = useMemo(
     () =>
