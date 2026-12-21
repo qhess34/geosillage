@@ -179,6 +179,13 @@ la première, ou une image d'exemple). *Enregistrer* vaut pour ce projet ; *Util
 fait le réglage par défaut. Appliqué **seulement à l'export en mode Copier** (§ 8). Grisé dans un projet Panoramax,
 pour des photos plates, ou si `jpegtran` (paquet `libjpeg-turbo-progs`) est absent.
 
+Pour le floutage, **Zone dessinée** remplace le disque : sur l'aperçu, *Pinceau* (taille réglable), *Gomme* et
+*Polygone* (clic sur les sommets, double-clic pour fermer) ; *Effacer* vide la zone, *Revenir au disque* rétablit le
+disque. Le dessin est limité à **60° du nadir** (cercle pointillé), il est fixe dans le repère de la caméra (même
+endroit sur toutes les photos), enregistré avec le projet et repris par *Utiliser pour les nouveaux projets*. La zone
+est remplie depuis les couleurs de son bord, floutée, avec un fondu de quelques degrés ; seule la bande du bas, jusqu'au
+point le plus haut de la zone, est réencodée. Une zone vide ne change rien. Le logo reste un disque.
+
 **Onglets = étapes** (sous la barre d'outils) : une seule navigation, dans l'ordre de travail ; l'onglet ouvert est
 encadré, `1` … `7` y vont au clavier. Chaque étape affiche son état : **✓ vert** (rien à faire), **! orange** (à
 reprendre, résumé court dessous, détail au survol) ou **numéro gris** (pas commencée).
