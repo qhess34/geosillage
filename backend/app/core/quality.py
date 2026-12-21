@@ -39,12 +39,16 @@ def keep_headings(conn, photo_ids: list[int], keep: bool = True) -> int:
     """« Ignorer » a heading to check: the manual heading is right, the computed one is not (GPS lost…). The manual
     heading is copied to heading_kept (an editable column: in the undo journal); changing it later makes the check
     come back. keep=False: reported again."""
-    ph = ",".join("?" * len(photo_ids))
-    if keep:
-        sql = f"UPDATE photo SET heading_kept = heading_manual WHERE id IN ({ph}) AND heading_manual IS NOT NULL"
-    else:
-        sql = f"UPDATE photo SET heading_kept = NULL WHERE id IN ({ph}) AND heading_kept IS NOT NULL"
-    return conn.execute(sql, photo_ids).rowcount
+    n = 0
+    for i in range(0, len(photo_ids), 500):  # chunks: SQLite caps the number of variables of a statement
+        ids = photo_ids[i : i + 500]
+        ph = ",".join("?" * len(ids))
+        if keep:
+            sql = f"UPDATE photo SET heading_kept = heading_manual WHERE id IN ({ph}) AND heading_manual IS NOT NULL"
+        else:
+            sql = f"UPDATE photo SET heading_kept = NULL WHERE id IN ({ph}) AND heading_kept IS NOT NULL"
+        n += conn.execute(sql, ids).rowcount
+    return n
 
 
 IGNORED_KEY = "ignored_issues"
@@ -58,7 +62,8 @@ def ignored_keys(conn) -> list[str]:
 
 def set_ignored(conn, keys: list[str], ignore: bool = True) -> list[str]:
     cur = ignored_keys(conn)
-    new = cur + [k for k in dict.fromkeys(keys) if k not in cur] if ignore else [k for k in cur if k not in keys]
+    have, drop = set(cur), set(keys)  # sets: thousands of keys stay fast
+    new = cur + [k for k in dict.fromkeys(keys) if k not in have] if ignore else [k for k in cur if k not in drop]
     if new:
         db.set_meta(conn, IGNORED_KEY, new)
     elif cur:
