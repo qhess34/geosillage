@@ -222,6 +222,164 @@ function OverlayUrl({ overlay, onSave }: { overlay: OverlaySettings; onSave: (o:
 }
 
 const NADIR_MODES: NadirMode[] = ['none', 'blur', 'logo']
+const MV = 576 // drawing frame: +-72° from the nadir at 4 px/°, the same as the server's mask
+const LIMIT_PX = 60 * 4
+
+type Tool = 'brush' | 'eraser' | 'polygon'
+
+// Canvas over the nadir preview: the drawn zone (white on transparent, saved as a PNG) is shown in red
+function MaskCanvas({ pid, onChange, children }: { pid: string; onChange: (blob: Blob | null) => void; children: React.ReactNode }) {
+  const view = useRef<HTMLCanvasElement>(null)
+  const store = useRef<HTMLCanvasElement | null>(null)
+  const [tool, setTool] = useState<Tool>('brush')
+  const [deg, setDeg] = useState(6) // brush diameter, degrees
+  const [poly, setPoly] = useState<[number, number][]>([])
+  const last = useRef<[number, number] | null>(null)
+  const get = () => (store.current ??= Object.assign(document.createElement('canvas'), { width: MV, height: MV }))
+  const redraw = (pts: [number, number][] = poly) => {
+    const cv = view.current
+    const g = cv?.getContext('2d')
+    if (!cv || !g) return
+    g.clearRect(0, 0, MV, MV)
+    g.globalAlpha = 0.5
+    g.drawImage(get(), 0, 0)
+    g.globalCompositeOperation = 'source-atop'
+    g.fillStyle = '#e03030'
+    g.fillRect(0, 0, MV, MV)
+    g.globalCompositeOperation = 'source-over'
+    g.globalAlpha = 1
+    g.setLineDash([6, 6])
+    g.strokeStyle = '#fff'
+    g.beginPath()
+    g.arc(MV / 2, MV / 2, LIMIT_PX, 0, 2 * Math.PI)
+    g.stroke()
+    g.setLineDash([])
+    g.strokeStyle = '#ffd400'
+    g.lineWidth = 2
+    g.beginPath()
+    pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)))
+    g.stroke()
+  }
+  useEffect(() => {
+    const im = new Image()
+    im.onload = () => {
+      // the stored mask is opaque L: its white pixels become the (white, transparent elsewhere) drawing
+      const tmp = get().getContext('2d')
+      const c = document.createElement('canvas')
+      c.width = c.height = MV
+      const cg = c.getContext('2d')!
+      cg.drawImage(im, 0, 0, MV, MV)
+      const px = cg.getImageData(0, 0, MV, MV)
+      for (let i = 0; i < px.data.length; i += 4) {
+        px.data[i + 3] = px.data[i] > 127 ? 255 : 0
+        px.data[i] = px.data[i + 1] = px.data[i + 2] = 255
+      }
+      tmp?.putImageData(px, 0, 0)
+      redraw()
+    }
+    im.src = `/api/projects/${pid}/nadir/mask?t=${Date.now()}`
+    redraw()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pid])
+  const pos = (e: React.PointerEvent | React.MouseEvent): [number, number] => {
+    const r = view.current!.getBoundingClientRect()
+    return [((e.clientX - r.left) / r.width) * MV, ((e.clientY - r.top) / r.height) * MV]
+  }
+  const ctx = () => {
+    const g = get().getContext('2d')!
+    g.save()
+    g.beginPath()
+    g.arc(MV / 2, MV / 2, LIMIT_PX, 0, 2 * Math.PI)
+    g.clip() // never beyond 60°
+    g.globalCompositeOperation = tool === 'eraser' ? 'destination-out' : 'source-over'
+    g.fillStyle = g.strokeStyle = '#fff'
+    g.lineCap = g.lineJoin = 'round'
+    g.lineWidth = deg * 4
+    return g
+  }
+  const commit = () => {
+    redraw([])
+    const cv = get()
+    const empty = !cv.getContext('2d')!.getImageData(0, 0, MV, MV).data.some((v, i) => i % 4 === 3 && v > 0)
+    cv.toBlob((b) => onChange(empty ? null : b))
+  }
+  const stroke = (a: [number, number], b: [number, number]) => {
+    const g = ctx()
+    g.beginPath()
+    g.moveTo(...a)
+    g.lineTo(...b)
+    g.stroke()
+    g.restore()
+    redraw()
+  }
+  const down = (e: React.PointerEvent) => {
+    if (tool === 'polygon') return
+    e.currentTarget.setPointerCapture(e.pointerId)
+    last.current = pos(e)
+    stroke(last.current, last.current)
+  }
+  const move = (e: React.PointerEvent) => {
+    if (!last.current) return
+    const p = pos(e)
+    stroke(last.current, p)
+    last.current = p
+  }
+  const up = () => {
+    if (last.current) {
+      last.current = null
+      commit()
+    }
+  }
+  const click = (e: React.MouseEvent) => {
+    if (tool !== 'polygon' || e.detail > 1) return
+    const next = [...poly, pos(e)]
+    setPoly(next)
+    redraw(next)
+  }
+  const close = (e: React.MouseEvent) => {
+    if (tool !== 'polygon' || poly.length < 2) return
+    const g = ctx()
+    g.beginPath()
+    poly.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)))
+    g.closePath()
+    g.fill()
+    g.restore()
+    setPoly([])
+    commit()
+    e.preventDefault()
+  }
+  const clear = () => {
+    get().getContext('2d')!.clearRect(0, 0, MV, MV)
+    setPoly([])
+    commit()
+  }
+  return (
+    <>
+      <p className="muted">{t('settings.nadir.drawHelp')}</p>
+      <div className="row wrap">
+        {(['brush', 'eraser', 'polygon'] as Tool[]).map((k) => (
+          <label key={k}>
+            <input type="radio" name="nadir-tool" checked={tool === k} onChange={() => (setTool(k), setPoly([]), redraw([]))} /> {t(`settings.nadir.${k}` as Key)}
+          </label>
+        ))}
+        {tool === 'polygon' ? (
+          <span className="muted">{t('settings.nadir.polyHelp')}</span>
+        ) : (
+          <label>
+            {t('settings.nadir.brushSize')} <input type="range" min={1} max={30} value={deg} onChange={(e) => setDeg(Number(e.target.value))} aria-label={t('settings.nadir.brushSize')} /> {deg}°
+          </label>
+        )}
+        <button className="small" onClick={clear}>
+          {t('settings.nadir.clear')}
+        </button>
+      </div>
+      <div className="nadir-draw">
+        {children}
+        <canvas ref={view} width={MV} height={MV} data-testid="nadir-canvas" onPointerDown={down} onPointerMove={move} onPointerUp={up} onClick={click} onDoubleClick={close} />
+      </div>
+    </>
+  )
+}
 
 // Blur or logo at the nadir (bottom pole of the picture), applied by an export in copy mode; defaults for new projects
 function NadirSettings({ p, photoId, onSaved, onError }: { p: Project; photoId: number | null; onSaved: () => void; onError: (m: string) => void }) {
@@ -230,6 +388,7 @@ function NadirSettings({ p, photoId, onSaved, onError }: { p: Project; photoId: 
   const [shown, setShown] = useState(d) // preview follows the inputs after a short pause
   const [v, setV] = useState(0) // logo version: reloads the preview
   const [note, setNote] = useState('')
+  const [emptyZone, setEmptyZone] = useState(false)
   const file = useRef<HTMLInputElement>(null)
   useEffect(() => {
     api.nadir().then(setInfo, (e) => onError(e.message))
@@ -242,6 +401,12 @@ function NadirSettings({ p, photoId, onSaved, onError }: { p: Project; photoId: 
   const off = !info || !!reason
   const done = (m: string) => () => setNote(m)
   const fail = (e: Error) => onError(e.message)
+  const drawing = d.nadir_mode === 'blur' && d.nadir_shape === 'mask'
+  const preview = <img className="nadir-preview" src={api.nadirPreviewUrl(p.id, shown, photoId, v)} alt={t('settings.nadir.preview')} title={t('settings.nadir.preview')} />
+  const saveMask = (b: Blob | null) => {
+    setEmptyZone(!b)
+    ;(b ? api.putNadirMask(p.id, b) : api.deleteNadirMask(p.id)).then(() => setV((x) => x + 1), fail)
+  }
   const upload = (f: File | undefined) => f && api.uploadNadirLogo(f).then(() => setV((x) => x + 1), fail)
   return (
     <div className="small-text nadir-settings">
@@ -256,7 +421,21 @@ function NadirSettings({ p, photoId, onSaved, onError }: { p: Project; photoId: 
             </label>
           ))}
         </div>
-        {d.nadir_mode !== 'none' && (
+        {d.nadir_mode === 'blur' && (
+          <div className="row wrap">
+            {(['disc', 'mask'] as const).map((k) => (
+              <label key={k}>
+                <input type="radio" name="nadir-shape" checked={d.nadir_shape === k} onChange={() => setD({ ...d, nadir_shape: k })} /> {t(k === 'disc' ? 'settings.nadir.disc' : 'settings.nadir.drawn')}
+              </label>
+            ))}
+            {d.nadir_shape === 'mask' && (
+              <button className="small" onClick={() => setD({ ...d, nadir_shape: 'disc' })}>
+                {t('settings.nadir.backToDisc')}
+              </button>
+            )}
+          </div>
+        )}
+        {d.nadir_mode !== 'none' && !(d.nadir_mode === 'blur' && d.nadir_shape === 'mask') && (
           <label className="row">
             {t('settings.nadir.size')}{' '}
             <input type="range" min={5} max={45} step={1} value={d.nadir_size} onChange={(e) => setD({ ...d, nadir_size: Number(e.target.value) })} aria-label={t('settings.nadir.size')} />{' '}
@@ -277,14 +456,19 @@ function NadirSettings({ p, photoId, onSaved, onError }: { p: Project; photoId: 
             )}
           </div>
         )}
-        {!off && !(shown.nadir_mode === 'logo' && !info?.logo) && (
-          <img className="nadir-preview" src={api.nadirPreviewUrl(p.id, shown, photoId, v)} alt={t('settings.nadir.preview')} title={t('settings.nadir.preview')} />
-        )}
+        {!off && !(shown.nadir_mode === 'logo' && !info?.logo) && (drawing ? (
+          <MaskCanvas pid={p.id} onChange={saveMask}>
+            {preview}
+          </MaskCanvas>
+        ) : (
+          preview
+        ))}
+        {drawing && emptyZone && <p className="warn-text">{t('settings.nadir.emptyZone')}</p>}
         <div className="row wrap">
           <button className="small" onClick={() => api.updateProject(p.id, { settings: d }).then(() => (setNote(t('settings.nadir.saved')), onSaved()), fail)}>
             {t('common.save')}
           </button>
-          <button className="small" onClick={() => api.setNadirDefaults(d).then(done(t('settings.nadir.defaultSaved')), fail)}>
+          <button className="small" onClick={() => api.setNadirDefaults(d, p.id).then(done(t('settings.nadir.defaultSaved')), fail)}>
             {t('settings.nadir.asDefault')}
           </button>
           {note && <span className="muted">{note}</span>}

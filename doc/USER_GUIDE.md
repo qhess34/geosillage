@@ -174,6 +174,13 @@ one, or a sample picture). *Save* applies to this project; *Use for new projects
 **only by an export in Copy mode** (§ 8). Greyed out in a Panoramax project, for flat pictures, or when `jpegtran`
 (package `libjpeg-turbo-progs`) is missing.
 
+For the blur, **Drawn zone** replaces the disc: on the preview, *Brush* (adjustable size), *Eraser* and *Polygon*
+(click the vertices, double-click to close); *Clear* empties the zone, *Back to the disc* restores the disc. Drawing is
+limited to **60° from the nadir** (dotted circle) and fixed in the camera frame (same place on every picture), saved
+with the project and taken over by *Use for new projects*. The zone is filled from the colours of its edge, blurred,
+with a fade of a few degrees; only the bottom band, up to the highest point of the zone, is re-encoded. An empty zone
+changes nothing. The logo stays a disc.
+
 **Tabs = steps** (under the toolbar): a single navigation, in working order; the open tab is framed, `1` … `7`
 reach the tabs from the keyboard. Each step shows its state: **✓ green** (nothing to do), **! orange** (to redo, short
 summary below, detail on hover) or **grey number** (not started).

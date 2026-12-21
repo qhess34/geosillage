@@ -24,7 +24,11 @@ from PIL import Image, ImageFilter, JpegImagePlugin
 from . import config
 
 MODES = ("none", "blur", "logo")
-DEFAULTS = {"nadir_mode": "none", "nadir_size": 25.0}  # size: radius of the covered disc, degrees from the nadir
+DEFAULTS = {"nadir_mode": "none", "nadir_size": 25.0, "nadir_shape": "disc"}  # size: radius of the covered disc, degrees
+SHAPES = ("disc", "mask")
+MASK_VIEW = 72.0  # a drawn mask is a square PNG of the azimuthal view covering +-72 degrees from the nadir...
+MASK_PX = 576  # ... at 4 px per degree
+MASK_LIMIT = 60.0  # ... where only the first 60 degrees may be covered
 SIZE_MIN, SIZE_MAX = 5.0, 45.0
 FEATHER = 4.0  # degrees of soft edge outside the disc
 LOGO_MAX_BYTES = 10_000_000
@@ -87,6 +91,70 @@ def save_logo(data: bytes) -> None:
     tmp = p.with_suffix(".tmp")
     im.save(tmp, "PNG")
     tmp.replace(p)
+
+
+# ------------------------------------------------------------------ drawn mask (fixed in the camera frame)
+def mask_path(pid: str) -> Path:
+    from . import db
+
+    db.project_dir(pid)  # validates the id: never an arbitrary path
+    return config.DATA_DIR / "nadir_masks" / f"{pid}.png"
+
+
+def default_mask_path() -> Path:
+    return config.DATA_DIR / "nadir_mask.png"
+
+
+def save_mask(data: bytes, dest: Path) -> None:
+    """Validate a drawn mask (PNG, alpha channel or luminance = covered zone) and store it as 576 x 576 'L'."""
+    if len(data) > LOGO_MAX_BYTES:
+        raise NadirError("Image trop lourde (10 Mo au plus)")
+    try:
+        im = Image.open(io.BytesIO(data))
+        if im.format != "PNG":
+            raise NadirError("Le masque doit être une image PNG")
+        alpha = "A" in im.getbands() or "transparency" in im.info
+        im = im.convert("RGBA")
+        a = im.getchannel("A") if alpha else im.convert("L")
+    except NadirError:
+        raise
+    except Exception:
+        raise NadirError("Le masque doit être une image PNG") from None
+    a = a.resize((MASK_PX, MASK_PX), Image.BILINEAR).point(lambda v: 255 if v > 127 else 0)
+    if not np.asarray(a).any():
+        raise NadirError("Zone vide : dessinez la zone à flouter")
+    if mask_theta_max(np.asarray(a) > 0) > MASK_LIMIT + 0.5:
+        raise NadirError("La zone dépasse 60° depuis le nadir")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_suffix(".tmp")
+    a.save(tmp, "PNG")
+    tmp.replace(dest)
+
+
+def mask_theta_max(m: np.ndarray) -> float:
+    """Angle from the nadir (degrees) of the farthest covered pixel of a boolean mask: the top of the zone."""
+    ys, xs = np.nonzero(m)
+    if not len(ys):
+        return 0.0
+    c = (MASK_PX - 1) / 2
+    return float((np.hypot(xs - c, ys - c).max() + 0.5) / (MASK_PX / (2 * MASK_VIEW)))
+
+
+def load_mask(path: Path | None) -> np.ndarray | None:
+    """Float mask (576 x 576, 0..1) or None when missing or empty (nothing to cover)."""
+    if path is None or not Path(path).is_file():
+        return None
+    m = np.asarray(Image.open(path).convert("L"), np.float32) / 255
+    if m.shape != (MASK_PX, MASK_PX) or not (m > 0.5).any():
+        return None
+    return m
+
+
+def copy_default_mask(pid: str) -> None:
+    if get_defaults()["nadir_shape"] == "mask" and default_mask_path().is_file():
+        dest = mask_path(pid)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(default_mask_path(), dest)
 
 
 # ------------------------------------------------------------------ geometry
@@ -186,6 +254,47 @@ def _blur_layer(geo: Geo, band, R: float, ring=4.0, sigma_deg=1.5, strength=0.18
     return np.dstack([fill * w[..., None], w]).astype(np.float32)
 
 
+def _fill_known(img, known):
+    """Push-pull diffusion: unknown pixels take the colours of the known ones around them (smooth, nearest first)."""
+    w = known.astype(np.float32)
+    c = img * w[..., None]
+    if min(w.shape) <= 8 or w.all():
+        tot = max(float(w.sum()), 1.0)
+        return np.broadcast_to(c.reshape(-1, c.shape[-1]).sum(0) / tot, img.shape).copy()
+    h2, w2 = w.shape[0] // 2 * 2, w.shape[1] // 2 * 2
+    cs = c[:h2, :w2].reshape(h2 // 2, 2, w2 // 2, 2, -1).sum((1, 3))
+    ws = w[:h2, :w2].reshape(h2 // 2, 2, w2 // 2, 2).sum((1, 3))
+    low = cs / np.maximum(ws, 1e-6)[..., None]
+    low = _fill_known(low.astype(np.float32), ws > 0)
+    up = np.repeat(np.repeat(low, 2, 0), 2, 1)
+    up = np.pad(up, ((0, w.shape[0] - up.shape[0]), (0, w.shape[1] - up.shape[1]), (0, 0)), mode="edge")
+    return np.where(known[..., None], img, up)
+
+
+def _mask_on_view(geo: Geo, mask: np.ndarray) -> np.ndarray:
+    """The drawn mask (+-72 deg, 4 px/deg) resampled on the azimuthal view of `geo`."""
+    v, u = np.mgrid[0 : geo.N, 0 : geo.N].astype(np.float32)
+    k = MASK_PX / (2 * MASK_VIEW)
+    mc = (MASK_PX - 1) / 2
+    sx, sy = mc + (u - geo.c) / geo.s * k, mc + (v - geo.c) / geo.s * k
+    return _bilinear(mask[..., None], sx, sy)[..., 0]
+
+
+def _mask_blur_layer(geo: Geo, band, mask: np.ndarray, strength=0.18):
+    """Blur of a drawn zone: filled from the colours around it, strongly blurred, edge faded over FEATHER degrees."""
+    m = _mask_on_view(geo, mask)
+    inside = m > 0.5
+    tha, _ = geo.az_theta_phi()
+    az = geo.band_to_az(band)
+    known = ~inside & (tha <= geo.deg_b - 0.5)
+    fill = _fill_known(az, known)
+    r_eq = math.sqrt(inside.sum() / math.pi) / geo.s  # equivalent radius in degrees
+    fill = np.asarray(Image.fromarray(np.clip(fill, 0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(max(1.0, strength * r_eq * geo.s))), np.float32)
+    g = np.asarray(Image.fromarray((m * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(FEATHER / 2.5 * geo.s)), np.float32) / 255
+    w = np.maximum(m, _smoothstep(g / 0.5))
+    return np.dstack([fill * w[..., None], w]).astype(np.float32)
+
+
 def _logo_layer(geo: Geo, logo: Path, R: float):
     """The logo, its longer side spanning the diameter of the disc, centred on the nadir."""
     L = Image.open(logo).convert("RGBA")
@@ -202,7 +311,9 @@ def _band_deg(mode: str, R: float) -> float:
     return (R * math.sqrt(2) if mode == "logo" else R + FEATHER) + 2
 
 
-def _layer(geo: Geo, band, mode: str, R: float, logo: Path | None):
+def _layer(geo: Geo, band, mode: str, R: float, logo: Path | None, mask: np.ndarray | None = None):
+    if mode == "blur" and mask is not None:
+        return _mask_blur_layer(geo, band, mask)
     if mode == "blur":
         return _blur_layer(geo, band, R)
     if logo is None or not Path(logo).is_file():
@@ -236,9 +347,18 @@ def _run(cmd: list[str]) -> bytes:
     return r.stdout
 
 
-def render(src: Path, mode: str, size: float, logo: Path | None = None) -> bytes:
-    """New JPEG bytes of `src` with the nadir covered; only the bottom MCU rows differ."""
+def mask_band_deg(mask: np.ndarray) -> float:
+    """Band height for a drawn zone: its top point (farthest from the nadir) + the fade."""
+    return mask_theta_max(mask > 0.5) + FEATHER + 2
+
+
+def render(src: Path, mode: str, size: float, logo: Path | None = None, mask_file: Path | None = None) -> bytes:
+    """New JPEG bytes of `src` with the nadir covered; only the bottom MCU rows differ.
+    `mask_file`: a drawn zone (blur only) in place of the disc; missing or empty = the picture unchanged."""
     _check(mode, size)
+    mask = load_mask(mask_file) if mode == "blur" else None
+    if mask_file is not None and mode == "blur" and mask is None:
+        return Path(src).read_bytes()
     if not available():
         raise NadirError("jpegtran introuvable (paquet libjpeg-turbo-progs) : nadir indisponible")
     with Image.open(src) as im:
@@ -250,12 +370,12 @@ def render(src: Path, mode: str, size: float, logo: Path | None = None) -> bytes
     mcu = 16 if sub == 2 else 8  # 4:2:0 -> 16 rows per MCU
     if H % mcu:
         raise NadirError(f"Hauteur de l'image ({H} px) non multiple de {mcu} : nadir impossible sans recompression")
-    geo = Geo(W, H, _band_deg(mode, size), mcu)
+    geo = Geo(W, H, mask_band_deg(mask) if mask is not None else _band_deg(mode, size), mcu)
     raw = _run([jpegtran(), "-copy", "none", "-crop", f"{W}x{geo.Hb}+0+{geo.Y0}", str(src)])
     band = np.asarray(Image.open(io.BytesIO(raw)).convert("RGB"), np.float32)
     if band.shape[:2] != (geo.Hb, W):
         raise NadirError("Découpe de la bande du nadir inattendue")
-    lb = geo.az_to_band(_layer(geo, band, mode, size, logo))
+    lb = geo.az_to_band(_layer(geo, band, mode, size, logo, mask))
     new = np.clip(lb[..., :3] + band * (1 - lb[..., 3:]) + 0.5, 0, 255).astype(np.uint8)
     with tempfile.TemporaryDirectory(prefix="pss-nadir-") as d:
         bp = Path(d) / "band.jpg"
@@ -291,8 +411,12 @@ def sample_image() -> bytes:
     return buf.getvalue()
 
 
-def preview(src: Path | bytes | None, mode: str, size: float, logo: Path | None = None, px: int = 360) -> bytes:
-    """JPEG of the view looking down (nadir at the centre), with the blur or logo, from a reduced decoding."""
+def preview(src: Path | bytes | None, mode: str, size: float, logo: Path | None = None, px: int = 360,
+            shape: str = "disc", mask_file: Path | None = None) -> bytes:
+    """JPEG of the view looking down (nadir at the centre), with the blur or logo, from a reduced decoding.
+    shape "mask": fixed view of +-72 degrees (the frame of the drawing), covered by the drawn zone if any."""
+    drawing = shape == "mask" and mode == "blur"
+    mask = load_mask(mask_file) if drawing else None
     if mode != "none":
         _check(mode, size)
     im = Image.open(src if isinstance(src, Path) else io.BytesIO(src or sample_image()))
@@ -300,11 +424,11 @@ def preview(src: Path | bytes | None, mode: str, size: float, logo: Path | None 
         im.draft("RGB", (im.width // 4, im.height // 4))  # fast reduced JPEG decoding
     im = im.convert("RGB")
     W, H = im.size
-    geo = Geo(W, H, min(90.0, _band_deg("logo", size) * 1.3))
+    geo = Geo(W, H, MASK_VIEW if drawing else min(90.0, _band_deg("logo", size) * 1.3))
     band = np.asarray(im.crop((0, geo.Y0, W, H)), np.float32)
     az = geo.band_to_az(band)
-    if mode != "none":
-        layer = _layer(geo, band, mode, size, logo)
+    if mode != "none" and not (drawing and mask is None):
+        layer = _layer(geo, band, mode, size, logo, mask)
         az = layer[..., :3] + az * (1 - layer[..., 3:])
     out = Image.fromarray(np.clip(az + 0.5, 0, 255).astype(np.uint8))
     rad = int(geo.deg_b * geo.s)
