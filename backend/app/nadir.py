@@ -3,7 +3,8 @@
 The nadir is the bottom pole of the image (straight under the camera, where the pole or helmet is), not the true
 nadir corrected for pitch. Only a bottom band, aligned on JPEG MCU rows, is decoded, edited and re-encoded with the
 source's quantization tables and subsampling; `jpegtran -drop` puts it back: every MCU above the band keeps its DCT
-coefficients and every APP segment (EXIF, XMP, GPMF, MPF) is copied as is. GoPro files are MPO (a preview JPEG
+coefficients. jpegtran only gives the image data (`-copy none`): the header is rebuilt from the source, every APPn
+/COM segment (EXIF, XMP, GPMF, MPF) copied byte for byte and in order, whatever jpegtran does with markers. GoPro files are MPO (a preview JPEG
 after the main one, APP2 MPF index): jpegtran drops what follows the first EOI, so the original trailing bytes are put
 back and the MPF index is fixed (size of image 1, offsets of the others). Nothing here writes outside a temporary
 folder: `render` returns the new file's bytes.
@@ -379,7 +380,7 @@ def _jpeg_end(b: bytes) -> int | None:
     if b[:2] != b"\xff\xd8":
         return None
     i = 2
-    while i + 4 <= len(b):
+    while i + 2 <= len(b):
         if b[i] != 0xFF:
             return None
         m = b[i + 1]
@@ -391,6 +392,8 @@ def _jpeg_end(b: bytes) -> int | None:
         if 0xD0 <= m <= 0xD7 or m == 0x01:
             i += 2
             continue
+        if i + 4 > len(b):
+            return None
         i += 2 + struct.unpack(">H", b[i + 2 : i + 4])[0]
         if m == 0xDA:  # entropy-coded data: up to the next marker other than FF00 / RSTn
             while True:
@@ -427,12 +430,11 @@ def _mpf_tail(b: bytes) -> tuple[bytes, int]:
     return b[end:], end
 
 
-def _mpf_reattach(out: bytes, src: bytes, tail: bytes, size0: int) -> bytes:
-    """jpegtran output (first image only) + the original other images; MPF: new size of image 1, offsets shifted."""
+def _mpf_reattach(out: bytes, tail: bytes, size0: int) -> bytes:
+    """Rebuilt first image (same header as the source) + the original other images; MPF: new size of image 1,
+    offsets of the others shifted by the change of length of image 1."""
     mp = _mpf(out)
-    if mp is None:
-        raise NadirError("jpegtran a modifié les métadonnées : nadir non appliqué")
-    shift = (len(out) - size0) - (mp[1] - _mpf(src)[1])  # offsets are relative to the MP header
+    shift = len(out) - size0  # offsets are relative to the MP header, at the same place as in the source
     b = bytearray(out)
     e, pos = mp[2], mp[3]
     for k, (attr, size, off) in enumerate(_mpf_entries(out, mp)):
@@ -442,6 +444,98 @@ def _mpf_reattach(out: bytes, src: bytes, tail: bytes, size0: int) -> bytes:
             off += shift
         b[pos + 16 * k : pos + 16 * k + 12] = struct.pack(e + "III", attr, size, off)
     return bytes(b) + tail
+
+
+def _header(b: bytes) -> tuple[list[tuple[int, int, int]], int]:
+    """Segments between SOI and SOS: [(marker, start, end)], and the position of SOS."""
+    if b[:2] != b"\xff\xd8":
+        raise NadirError("JPEG illisible : nadir non appliqué")
+    i, segs = 2, []
+    while True:
+        while i < len(b) and b[i] == 0xFF and i + 1 < len(b) and b[i + 1] == 0xFF:  # fill bytes
+            i += 1
+        if i + 4 > len(b) or b[i] != 0xFF:
+            raise NadirError("JPEG illisible : nadir non appliqué")
+        if b[i + 1] == 0xDA:
+            return segs, i
+        end = i + 2 + struct.unpack(">H", b[i + 2 : i + 4])[0]
+        if end > len(b):
+            raise NadirError("JPEG illisible : nadir non appliqué")
+        segs.append((b[i + 1], i, end))
+        i = end
+
+
+def _is_meta(m: int) -> bool:
+    return 0xE0 <= m <= 0xEF or m == 0xFE  # APPn, COM
+
+
+def _seg_name(m: int) -> str:
+    return f"APP{m - 0xE0}" if 0xE0 <= m <= 0xEF else "COM" if m == 0xFE else f"FF{m:02X}"
+
+
+def _dqt(b: bytes, segs) -> dict[int, tuple[int, ...]]:
+    t = {}
+    for m, s, e in segs:
+        if m != 0xDB:
+            continue
+        i = s + 4
+        while i < e:
+            pq, tq = b[i] >> 4, b[i] & 15
+            n = 128 if pq else 64
+            t[tq] = struct.unpack((">64H" if pq else "64B"), b[i + 1 : i + 1 + n])
+            i += 1 + n
+    return t
+
+
+def _sof(b: bytes, segs) -> bytes | None:
+    """SOF payload (precision, size, components with sampling and table ids), whatever the SOF type."""
+    for m, s, e in segs:
+        if 0xC0 <= m <= 0xCF and m not in (0xC4, 0xC8, 0xCC):
+            return b[s + 4 : e]
+    return None
+
+
+def _rebuild(img: bytes, orig: bytes) -> bytes:
+    """SOI + every APPn/COM segment of `orig`, byte for byte and in order + the tables and image data of `img`
+    (jpegtran output): what jpegtran does with the markers no longer matters."""
+    osegs, _ = _header(orig)
+    isegs, isos = _header(img)
+    sof = _sof(orig, osegs)
+    if sof is None or sof != _sof(img, isegs):
+        raise NadirError("jpegtran a changé la structure de l'image (dimensions ou sous-échantillonnage) : nadir non appliqué")
+    ids = {sof[6 + 3 * k + 2] for k in range(sof[5])}
+    qo, qi = _dqt(orig, osegs), _dqt(img, isegs)
+    if any(qo.get(k) is None or qo.get(k) != qi.get(k) for k in ids):
+        raise NadirError("jpegtran a changé les tables de quantification : nadir non appliqué")
+    end = _jpeg_end(img)
+    if end is None:
+        raise NadirError("JPEG illisible : nadir non appliqué")
+    return b"".join([b"\xff\xd8", *(orig[s:e] for m, s, e in osegs if _is_meta(m)),
+                     *(img[s:e] for m, s, e in isegs if not _is_meta(m)), img[isos:end]])
+
+
+def meta_diff(out: bytes, orig: bytes) -> str | None:
+    """First APPn/COM segment of `out` that differs from `orig` (MPF: only its entries may change), described by
+    marker, rank, position and sizes (never its contents); None if all are kept."""
+    so, _ = _header(orig)
+    sn, _ = _header(out)
+    a = [(m, s, e) for m, s, e in so if _is_meta(m)]
+    b = [(m, s, e) for m, s, e in sn if _is_meta(m)]
+    mp = _mpf(orig)
+    for k in range(max(len(a), len(b))):
+        x, y = (a[k] if k < len(a) else None), (b[k] if k < len(b) else None)
+        if x and y and x[0] == y[0]:
+            u, v = orig[x[1] : x[2]], out[y[1] : y[2]]
+            if mp and x[1] == mp[0] and len(u) == len(v):  # MPF: the entries (sizes, offsets) are rewritten
+                p, q = mp[3] - mp[0], mp[3] - mp[0] + 16 * mp[4]
+                u, v = u[:p] + u[q:], v[:p] + v[q:]
+            if u == v:
+                continue
+        m = (x or y)[0]
+        return (f"{_seg_name(m)} n°{k + 1} @{(x or y)[1]} : "
+                f"{_seg_name(x[0]) + ' ' + str(x[2] - x[1]) if x else '-'} → "
+                f"{_seg_name(y[0]) + ' ' + str(y[2] - y[1]) if y else '-'} o")
+    return None
 
 
 def _run(cmd: list[str]) -> bytes:
@@ -486,10 +580,20 @@ def render(src: Path, mode: str, size: float, logo: Path | None = None, mask_fil
     with tempfile.TemporaryDirectory(prefix="pss-nadir-") as d:
         bp = Path(d) / "band.jpg"
         Image.fromarray(new).save(bp, "JPEG", qtables=qt, subsampling=sub)  # same tables, same subsampling
-        out = _run([jpegtran(), "-copy", "all", "-drop", f"+0+{geo.Y0}", str(bp), str(src)])
-    if app_segments(out) != app_segments(orig):  # never lose a tag
-        raise NadirError("jpegtran a modifié les métadonnées : nadir non appliqué")
-    return _mpf_reattach(out, orig, tail, size0) if _mpf(orig) else out
+        img = _run([jpegtran(), "-copy", "none", "-drop", f"+0+{geo.Y0}", str(bp), str(src)])
+        out = _rebuild(img, orig[:size0])  # jpegtran only gives the image data; the header is the source's
+        if tail:
+            out = _mpf_reattach(out, tail, size0)
+        diff = meta_diff(out, orig)
+        if diff:  # never lose a tag
+            raise NadirError(f"Métadonnées modifiées ({diff}) : nadir non appliqué")
+        op = Path(d) / "out.jpg"
+        op.write_bytes(out)
+        top = lambda f: _run([jpegtran(), "-copy", "none", "-crop", f"{W}x{geo.Y0}+0+0", str(f)])
+        a, b = top(src), top(op)
+        if a != b and not np.array_equal(np.asarray(Image.open(io.BytesIO(a))), np.asarray(Image.open(io.BytesIO(b)))):
+            raise NadirError("Image modifiée hors de la bande du nadir : nadir non appliqué")
+    return out
 
 
 # ------------------------------------------------------------------ preview
