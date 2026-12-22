@@ -494,7 +494,7 @@ et avant l'image suivante (début = FFD8). `_mpf_reattach` remet les octets d'or
 octet pour octet) et corrige l'index : taille **exacte** de l'image 1 (acceptée par Pillow et `exiftool -validate`),
 offsets des suivantes (relatifs à l'en-tête MP) décalés. Échantillons : `make_samples.py --mpo [gopro]` (fixture
 `mpo_samples` : `gopro`) ; `test_nadir._gopro_real` reproduit la structure d'un fichier réel (EXIF MM + MakerNote,
-XMP, MPF MM après les APP1, APP6 de 10 ko).
+XMP, MPF MM après les APP1, APP6 de 10 ko) ; vraie photo GoPro MAX : `backend/tests/data/gopromax.JPG` (jpegtran `-copy all` y ajoutait un APP0 JFIF de 18 o : cause des échecs).
 
 Réglages : `nadir_mode` / `nadir_size` dans `DEFAULT_SETTINGS` (par projet, refusés pour un projet Panoramax ou de
 photos plates) ; défauts globaux dans `<DATA_DIR>/defaults.json` (`PUT /api/nadir/defaults`), copiés à la création

@@ -512,3 +512,25 @@ def test_render_refuses_other_tables_and_names_the_changed_segment(tmp_path, mon
     monkeypatch.setattr(nadir, "_run", lambda cmd: requant(cmd) if "-drop" in cmd else run(cmd))
     with pytest.raises(nadir.NadirError, match="tables de quantification"):
         nadir.render(src, "blur", 25)
+
+
+@pytest.mark.parametrize("mode", ["blur", "logo"])
+def test_render_real_gopro_max_photo(tmp_path, mode):
+    """Real GoPro MAX file (5760 × 2880 MPO): jpegtran adds a JFIF APP0 to it; the rebuilt header does not."""
+    src = Path(__file__).parent / "data" / "gopromax.JPG"
+    orig = src.read_bytes()
+    logo = tmp_path / "logo.png"
+    Image.new("RGBA", (200, 100), (200, 30, 30, 200)).save(logo)
+    out = nadir.render(src, mode, 25, logo)
+    geo = nadir.Geo(5760, 2880, nadir._band_deg(mode, 25), 16)
+    assert _crop(out, 5760, geo.Y0, tmp_path) == _crop(orig, 5760, geo.Y0, tmp_path)
+    a, b = _metas(out), _metas(orig)
+    assert [m for m, _ in a] == [0xE1, 0xE1, 0xE2, 0xE6] and [x == y for x, y in zip(a, b)] == [True, True, False, True]
+    assert nadir.meta_diff(out, orig) is None and _second(out) == _second(orig)
+    end = nadir._jpeg_end(orig)
+    assert nadir._mpf_entries(out, nadir._mpf(out))[0][1] == len(out) - len(orig) + end and out.endswith(orig[end:])
+    p = tmp_path / "out.jpg"
+    p.write_bytes(out)
+    with Image.open(p) as r:
+        assert r.format == "MPO" and r.n_frames == 2
+    assert set(_validate(p)) <= set(_validate(src))
