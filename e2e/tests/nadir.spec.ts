@@ -58,9 +58,10 @@ test('nadir : enregistrer, choisir, renommer et supprimer un profil', async ({ p
   await expect(sec.getByTestId('nadir-profile').locator('option')).toHaveText(['Appliquer un profil…', 'Par défaut'])
 })
 
-test('nadir : zone dessinée (pinceau, gomme, polygone), aperçu et enregistrement', async ({ page, request }) => {
-  const pid = await newProject(request, 'Zone du nadir')
-  await openProject(page, 'Zone du nadir')
+test('nadir : zone dessinée (pinceau, gomme, polygone), aperçu et enregistrement', async ({ page, request }, info) => {
+  const name = `Zone du nadir ${info.retry}` // a retry finds the project of the first attempt
+  const pid = await newProject(request, name)
+  await openProject(page, name)
   await page.getByRole('button', { name: /Réglages/ }).click()
   const sec = page.locator('.nadir-settings')
   await sec.getByLabel('Floutage').check()
@@ -68,6 +69,7 @@ test('nadir : zone dessinée (pinceau, gomme, polygone), aperçu et enregistreme
   const cv = sec.getByTestId('nadir-canvas')
   await expect(cv).toBeVisible()
   await expect(sec).toContainText('60°')
+  await cv.scrollIntoViewIfNeeded() // below the fold of the window: the mouse would miss it
   let box = (await cv.boundingBox())!
   const at = (fx: number, fy: number) => ({ x: box.x + box.width * fx, y: box.y + box.height * fy })
   const mask = async () => request.get(`/api/projects/${pid}/nadir/mask`)
