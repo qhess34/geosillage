@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { api, NadirDefaults, NadirInfo, NadirMode, nadirOf, Project, UndoState } from './api'
+import { api, NadirDefaults, NadirInfo, NadirMode, nadirOf, NadirProfile, Project, UndoState } from './api'
 import HeadingSource from './HeadingSource'
 import { Basemap } from './basemaps'
 import { Confirm } from './Dialogs'
@@ -222,8 +222,8 @@ function OverlayUrl({ overlay, onSave }: { overlay: OverlaySettings; onSave: (o:
 }
 
 const NADIR_MODES: NadirMode[] = ['none', 'blur', 'logo']
-const MV = 576 // drawing frame: +-72° from the nadir at 4 px/°, the same as the server's mask
-const LIMIT_PX = 60 * 4
+const MV = 672 // drawing frame: +-84° from the nadir at 4 px/°, the same as the server's mask
+const LIMIT_PX = 75 * 4
 
 type Tool = 'brush' | 'eraser' | 'polygon'
 
@@ -279,7 +279,7 @@ function MaskCanvas({ pid, onChange, children }: { pid: string; onChange: (blob:
       const c = document.createElement('canvas')
       c.width = c.height = MV
       const cg = c.getContext('2d')!
-      cg.drawImage(im, 0, 0, MV, MV)
+      cg.drawImage(im, (MV - im.width) / 2, (MV - im.height) / 2) // a former 576 px mask (±72°) is centred
       const px = cg.getImageData(0, 0, MV, MV)
       for (let i = 0; i < px.data.length; i += 4) {
         px.data[i + 3] = px.data[i] > 127 ? 255 : 0
@@ -301,7 +301,7 @@ function MaskCanvas({ pid, onChange, children }: { pid: string; onChange: (blob:
     g.save()
     g.beginPath()
     g.arc(MV / 2, MV / 2, LIMIT_PX, 0, 2 * Math.PI)
-    g.clip() // never beyond 60°
+    g.clip() // never beyond 75°
     g.globalCompositeOperation = tool === 'eraser' ? 'destination-out' : 'source-over'
     g.fillStyle = g.strokeStyle = '#fff'
     g.lineCap = g.lineJoin = 'round'
@@ -405,30 +405,67 @@ function NadirSettings({ p, photoId, onSaved, onError }: { p: Project; photoId: 
   const [note, setNote] = useState('')
   const [emptyZone, setEmptyZone] = useState(false)
   const file = useRef<HTMLInputElement>(null)
+  const [profile, setProfile] = useState('') // id of the profile last chosen or saved here
+  const [applied, setApplied] = useState(0) // remounts the drawing after a profile is applied
+  const [name, setName] = useState('')
+  const [confirm, setConfirm] = useState<'overwrite' | 'delete' | null>(null)
   useEffect(() => {
-    api.nadir().then(setInfo, (e) => onError(e.message))
-  }, [v, onError])
+    api.nadir(p.id).then(setInfo, (e) => onError(e.message))
+  }, [v, p.id, onError])
   useEffect(() => {
     const id = setTimeout(() => setShown(d), 300)
     return () => clearTimeout(id)
   }, [d])
   const reason = !info ? '' : !info.available ? t('settings.nadir.noJpegtran') : p.kind === 'panoramax' ? t('settings.nadir.pnx') : p.media === 'flat' ? t('settings.nadir.flat') : ''
   const off = !info || !!reason
-  const done = (m: string) => () => setNote(m)
   const fail = (e: Error) => onError(e.message)
   const drawing = d.nadir_mode === 'blur' && d.nadir_shape === 'mask'
   const preview = <img className="nadir-preview" src={api.nadirPreviewUrl(p.id, shown, photoId, v)} alt={t('settings.nadir.preview')} title={t('settings.nadir.preview')} />
+  const changed = () => (setV((x) => x + 1), onSaved())
   const saveMask = (b: Blob | null) => {
     setEmptyZone(!b)
-    ;(b ? api.putNadirMask(p.id, b) : api.deleteNadirMask(p.id)).then(() => setV((x) => x + 1), fail)
+    ;(b ? api.putNadirMask(p.id, b) : api.deleteNadirMask(p.id)).then(changed, fail)
   }
-  const upload = (f: File | undefined) => f && api.uploadNadirLogo(f).then(() => setV((x) => x + 1), fail)
+  const upload = (f: File | undefined) => f && api.uploadNadirLogo(p.id, f).then(changed, fail)
+  const chosen = info?.profiles.find((x) => x.id === profile)
+  const label = (x: NadirProfile) => (x.id === 'default' ? t('settings.nadir.defaultProfile') : x.name)
+  const apply = (id: string) =>
+    api.applyNadirProfile(p.id, id).then((q) => {
+      const next = nadirOf(q)
+      setProfile(id)
+      setD(next)
+      setShown(next)
+      setEmptyZone(false)
+      setApplied((x) => x + 1)
+      setNote(t('settings.nadir.profileApplied'))
+      changed()
+    }, fail)
+  // the profile takes the values shown: they are saved in the project too
+  const save = () => api.updateProject(p.id, { settings: d })
+  const profileSaved = (x: NadirProfile) => {
+    setProfile(x.id)
+    setName('')
+    setNote(t('settings.nadir.profileSaved', { name: label(x) }))
+    changed()
+  }
+  const rotate = (n: number) => setD({ ...d, nadir_logo_rotation: Math.min(359, Math.max(0, Math.round(n) || 0)) })
   return (
     <div className="small-text nadir-settings">
       <h3>{t('settings.nadir.title')}</h3>
       <p className="muted">{t('settings.nadir.help')}</p>
       {reason && <p className="warn-text">{reason}</p>}
       <fieldset disabled={off} className="plain">
+        <label className="row">
+          {t('settings.nadir.profile')}
+          <select value={chosen ? profile : ''} onChange={(e) => e.target.value && apply(e.target.value)} data-testid="nadir-profile">
+            <option value="">{t('settings.nadir.chooseProfile')}</option>
+            {info?.profiles.map((x) => (
+              <option key={x.id} value={x.id}>
+                {label(x)}
+              </option>
+            ))}
+          </select>
+        </label>
         <div className="row wrap">
           {NADIR_MODES.map((m) => (
             <label key={m}>
@@ -453,26 +490,33 @@ function NadirSettings({ p, photoId, onSaved, onError }: { p: Project; photoId: 
         {d.nadir_mode !== 'none' && !(d.nadir_mode === 'blur' && d.nadir_shape === 'mask') && (
           <label className="row">
             {t('settings.nadir.size')}{' '}
-            <input type="range" min={5} max={45} step={1} value={d.nadir_size} onChange={(e) => setD({ ...d, nadir_size: Number(e.target.value) })} aria-label={t('settings.nadir.size')} />{' '}
+            <input type="range" min={5} max={75} step={1} value={d.nadir_size} onChange={(e) => setD({ ...d, nadir_size: Number(e.target.value) })} aria-label={t('settings.nadir.size')} />{' '}
             {d.nadir_size}°
           </label>
         )}
         {d.nadir_mode === 'logo' && (
+          <label className="row">
+            {t('settings.nadir.rotation')}
+            <input type="range" min={0} max={359} value={d.nadir_logo_rotation} onChange={(e) => rotate(Number(e.target.value))} aria-label={t('settings.nadir.rotation')} />
+            <input type="number" min={0} max={359} value={d.nadir_logo_rotation} onChange={(e) => rotate(Number(e.target.value))} aria-label={t('settings.nadir.rotationDeg')} />°
+          </label>
+        )}
+        {d.nadir_mode === 'logo' && (
           <div className="row wrap">
-            {info?.logo ? <img className="nadir-logo" src={`/api/nadir/logo?v=${v}`} alt={t('settings.nadir.logo')} /> : <span className="warn-text">{t('settings.nadir.noLogo')}</span>}
+            {info?.logo ? <img className="nadir-logo" src={`/api/projects/${p.id}/nadir/logo?v=${v}`} alt={t('settings.nadir.logo')} /> : <span className="warn-text">{t('settings.nadir.noLogo')}</span>}
             <button className="small" onClick={() => file.current?.click()}>
               {t('settings.nadir.chooseLogo')}
             </button>
             <input ref={file} type="file" accept="image/png" hidden onChange={(e) => upload(e.target.files?.[0])} data-testid="nadir-logo-file" />
             {info?.logo && (
-              <button className="small" onClick={() => api.deleteNadirLogo().then(() => setV((x) => x + 1), fail)}>
+              <button className="small" onClick={() => api.deleteNadirLogo(p.id).then(changed, fail)}>
                 {t('common.remove')}
               </button>
             )}
           </div>
         )}
         {!off && !(shown.nadir_mode === 'logo' && !info?.logo) && (drawing ? (
-          <MaskCanvas pid={p.id} onChange={saveMask}>
+          <MaskCanvas key={applied} pid={p.id} onChange={saveMask}>
             {preview}
           </MaskCanvas>
         ) : (
@@ -480,15 +524,47 @@ function NadirSettings({ p, photoId, onSaved, onError }: { p: Project; photoId: 
         ))}
         {drawing && emptyZone && <p className="warn-text">{t('settings.nadir.emptyZone')}</p>}
         <div className="row wrap">
-          <button className="small" onClick={() => api.updateProject(p.id, { settings: d }).then(() => (setNote(t('settings.nadir.saved')), onSaved()), fail)}>
+          <button className="small" onClick={() => save().then(() => (setNote(t('settings.nadir.saved')), onSaved()), fail)}>
             {t('common.save')}
-          </button>
-          <button className="small" onClick={() => api.setNadirDefaults(d, p.id).then(done(t('settings.nadir.defaultSaved')), fail)}>
-            {t('settings.nadir.asDefault')}
           </button>
           {note && <span className="muted">{note}</span>}
         </div>
+        <div className="row wrap">
+          <input type="text" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} placeholder={t('settings.nadir.profileName')} aria-label={t('settings.nadir.profileName')} />
+          <button className="small" disabled={!name.trim()} onClick={() => save().then(() => api.createNadirProfile(p.id, name, d)).then(profileSaved, fail)}>
+            {t('settings.nadir.saveProfile')}
+          </button>
+          {chosen && (
+            <button className="small" onClick={() => setConfirm('overwrite')}>
+              {t('settings.nadir.overwrite')}
+            </button>
+          )}
+          {chosen && chosen.id !== 'default' && (
+            <>
+              <button className="small" disabled={!name.trim()} onClick={() => api.renameNadirProfile(chosen.id, name).then(profileSaved, fail)}>
+                {t('settings.nadir.rename')}
+              </button>
+              <button className="small" onClick={() => setConfirm('delete')}>
+                {t('settings.nadir.delete')}
+              </button>
+            </>
+          )}
+        </div>
       </fieldset>
+      {confirm && chosen && (
+        <Confirm
+          title={t(confirm === 'delete' ? 'settings.nadir.delete' : 'settings.nadir.overwrite')}
+          confirmLabel={t(confirm === 'delete' ? 'settings.nadir.delete' : 'settings.nadir.overwrite')}
+          onCancel={() => setConfirm(null)}
+          onConfirm={() => {
+            setConfirm(null)
+            if (confirm === 'delete') api.deleteNadirProfile(chosen.id).then(() => (setProfile(''), setV((x) => x + 1)), fail)
+            else save().then(() => api.overwriteNadirProfile(chosen.id, p.id, d)).then(profileSaved, fail)
+          }}
+        >
+          <p>{t(confirm === 'delete' ? 'settings.nadir.deleteConfirm' : 'settings.nadir.overwriteConfirm', { name: label(chosen) })}</p>
+        </Confirm>
+      )}
     </div>
   )
 }

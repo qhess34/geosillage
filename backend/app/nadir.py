@@ -11,10 +11,13 @@ folder: `render` returns the new file's bytes.
 """
 
 import functools
+import hashlib
 import io
 import json
 import math
 import os
+import re
+import secrets
 import shutil
 import struct
 import subprocess
@@ -27,12 +30,14 @@ from PIL import Image, ImageDraw, ImageFilter, JpegImagePlugin
 from . import config
 
 MODES = ("none", "blur", "logo")
-DEFAULTS = {"nadir_mode": "none", "nadir_size": 25.0, "nadir_shape": "disc"}  # size: radius of the covered disc, degrees
+DEFAULTS = {"nadir_mode": "none", "nadir_size": 25.0, "nadir_shape": "disc",
+            "nadir_logo_rotation": 0}  # size: radius of the covered disc (degrees); rotation: logo, clockwise from above
 SHAPES = ("disc", "mask")
-MASK_VIEW = 72.0  # a drawn mask is a square PNG of the azimuthal view covering +-72 degrees from the nadir...
-MASK_PX = 576  # ... at 4 px per degree
-MASK_LIMIT = 60.0  # ... where only the first 60 degrees may be covered
-SIZE_MIN, SIZE_MAX = 5.0, 45.0
+MASK_VIEW = 84.0  # a drawn mask is a square PNG of the azimuthal view covering +-84 degrees from the nadir...
+MASK_PX = 672  # ... at 4 px per degree
+MASK_PX_72 = 576  # former frame (+-72 degrees, same scale): centred in the new one, pixel for pixel
+MASK_LIMIT = 75.0  # ... where only the first 75 degrees may be covered
+SIZE_MIN, SIZE_MAX = 5.0, 75.0
 FEATHER = 4.0  # degrees of soft edge outside the disc
 LOGO_MAX_BYTES = 10_000_000
 LOGO_MAX_PX = 2048
@@ -51,32 +56,52 @@ def available() -> bool:
     return jpegtran() is not None
 
 
-# ------------------------------------------------------------------ global defaults and logo (DATA_DIR only)
-def _defaults_path() -> Path:
-    return config.DATA_DIR / "defaults.json"
+# ------------------------------------------------------------------ logos, drawn masks and profiles (DATA_DIR only)
+# A project refers to its logo and mask by content (settings nadir_logo / nadir_mask = sha256 of an immutable file of
+# nadir_assets, "" = none), so that undo restores them. Key absent (project older than the profiles): the former global
+# logo and per-project mask, never written again.
+DEFAULT_PROFILE = "default"
+DEFAULT_PROFILE_NAME = "Par défaut"
+ASSET_KEYS = {"logo": "nadir_logo", "mask": "nadir_mask"}
 
 
-def logo_path() -> Path:
-    return config.DATA_DIR / "nadir_logo.png"
+def put_asset(data: bytes) -> str:
+    h = hashlib.sha256(data).hexdigest()
+    p = config.DATA_DIR / "nadir_assets" / f"{h}.png"
+    if not p.is_file():
+        _write(p, data)
+    return h
 
 
-def get_defaults() -> dict:
-    try:
-        d = json.loads(_defaults_path().read_text())
-    except (OSError, ValueError):
-        d = {}
-    return {k: d.get(k, v) for k, v in DEFAULTS.items()}
+def _write(p: Path, data: bytes) -> None:
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_name(f"{p.name}.{secrets.token_hex(4)}.tmp")  # unique: concurrent requests write the same files
+    tmp.write_bytes(data)
+    tmp.replace(p)
 
 
-def set_defaults(values: dict) -> dict:
-    d = {**get_defaults(), **{k: v for k, v in values.items() if k in DEFAULTS}}
-    config.DATA_DIR.mkdir(parents=True, exist_ok=True)
-    _defaults_path().write_text(json.dumps(d))
-    return d
+def mask_path(pid: str) -> Path:
+    """Former per-project mask (projects older than the profiles)."""
+    from . import db
+
+    db.project_dir(pid)  # validates the id: never an arbitrary path
+    return config.DATA_DIR / "nadir_masks" / f"{pid}.png"
 
 
-def save_logo(data: bytes) -> None:
-    """Validate a PNG and store it, re-encoded (RGBA, at most LOGO_MAX_PX), as the single logo."""
+def asset(settings: dict, kind: str, pid: str | None) -> Path | None:
+    """Logo or mask file of a project, or None."""
+    h = settings.get(ASSET_KEYS[kind])
+    if h is None:
+        p = config.DATA_DIR / "nadir_logo.png" if kind == "logo" else (mask_path(pid) if pid else None)
+    elif re.fullmatch(r"[0-9a-f]{64}", h):
+        p = config.DATA_DIR / "nadir_assets" / f"{h}.png"
+    else:
+        return None
+    return p if p is not None and p.is_file() else None
+
+
+def png_logo(data: bytes) -> bytes:
+    """Validate a PNG logo and re-encode it (RGBA, at most LOGO_MAX_PX)."""
     if len(data) > LOGO_MAX_BYTES:
         raise NadirError("Logo trop lourd (10 Mo au plus)")
     try:
@@ -89,27 +114,22 @@ def save_logo(data: bytes) -> None:
     except Exception:
         raise NadirError("Le logo doit être une image PNG") from None
     im.thumbnail((LOGO_MAX_PX, LOGO_MAX_PX))
-    p = logo_path()
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_suffix(".tmp")
-    im.save(tmp, "PNG")
-    tmp.replace(p)
+    buf = io.BytesIO()
+    im.save(buf, "PNG")
+    return buf.getvalue()
 
 
-# ------------------------------------------------------------------ drawn mask (fixed in the camera frame)
-def mask_path(pid: str) -> Path:
-    from . import db
-
-    db.project_dir(pid)  # validates the id: never an arbitrary path
-    return config.DATA_DIR / "nadir_masks" / f"{pid}.png"
-
-
-def default_mask_path() -> Path:
-    return config.DATA_DIR / "nadir_mask.png"
+def _to_frame(a: Image.Image) -> Image.Image:
+    """A mask in the 672 px frame: a former 576 px one is only padded, any other size is scaled to it."""
+    if a.size == (MASK_PX_72, MASK_PX_72):
+        out = Image.new("L", (MASK_PX, MASK_PX), 0)
+        out.paste(a, ((MASK_PX - MASK_PX_72) // 2,) * 2)
+        return out
+    return a if a.size == (MASK_PX, MASK_PX) else a.resize((MASK_PX, MASK_PX), Image.BILINEAR)
 
 
-def save_mask(data: bytes, dest: Path) -> None:
-    """Validate a drawn mask (PNG, alpha channel or luminance = covered zone) and store it as 576 x 576 'L'."""
+def png_mask(data: bytes) -> bytes:
+    """Validate a drawn mask (PNG, alpha channel or luminance = covered zone) and re-encode it as 672 x 672 'L'."""
     if len(data) > LOGO_MAX_BYTES:
         raise NadirError("Image trop lourde (10 Mo au plus)")
     try:
@@ -123,17 +143,116 @@ def save_mask(data: bytes, dest: Path) -> None:
         raise
     except Exception:
         raise NadirError("Le masque doit être une image PNG") from None
-    a = a.resize((MASK_PX, MASK_PX), Image.BILINEAR).point(lambda v: 255 if v > 127 else 0)
+    a = _to_frame(a).point(lambda v: 255 if v > 127 else 0)
     if not np.asarray(a).any():
         raise NadirError("Zone vide : dessinez la zone à flouter")
     if mask_theta_max(np.asarray(a) > 0) > MASK_LIMIT + 0.5:
-        raise NadirError("La zone dépasse 60° depuis le nadir")
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    tmp = dest.with_suffix(".tmp")
-    a.save(tmp, "PNG")
-    tmp.replace(dest)
+        raise NadirError("La zone dépasse 75° depuis le nadir")
+    buf = io.BytesIO()
+    a.save(buf, "PNG")
+    return buf.getvalue()
 
 
+def save_mask(data: bytes, dest: Path) -> None:
+    _write(dest, png_mask(data))
+
+
+def _profiles_dir() -> Path:
+    return config.DATA_DIR / "nadir_profiles"
+
+
+def _profile_dir(prid: str) -> Path:
+    if prid != DEFAULT_PROFILE and not re.fullmatch(r"[0-9a-f]{12}", prid):
+        raise NadirError("Profil introuvable")
+    return _profiles_dir() / prid
+
+
+def _ensure_default() -> None:
+    """First use: the former global defaults, logo and mask become the profile « Par défaut » (copies: nothing lost)."""
+    d = _profiles_dir() / DEFAULT_PROFILE
+    if (d / "profile.json").is_file():
+        return
+    try:
+        old = json.loads((config.DATA_DIR / "defaults.json").read_text())
+    except (OSError, ValueError):
+        old = {}
+    for src, name in (("nadir_logo.png", "logo.png"), ("nadir_mask.png", "mask.png")):
+        if (config.DATA_DIR / src).is_file():
+            _write(d / name, (config.DATA_DIR / src).read_bytes())
+    values = {k: old.get(k, v) for k, v in DEFAULTS.items()}
+    _write(d / "profile.json", json.dumps({"name": DEFAULT_PROFILE_NAME, **values}).encode())
+
+
+def get_profile(prid: str) -> dict:
+    _ensure_default()
+    d = _profile_dir(prid)
+    try:
+        p = json.loads((d / "profile.json").read_text())
+    except (OSError, ValueError):
+        raise NadirError("Profil introuvable") from None
+    return {"id": prid, "name": p["name"], **{k: p.get(k, v) for k, v in DEFAULTS.items()},
+            "logo": (d / "logo.png").is_file()}
+
+
+def list_profiles() -> list[dict]:
+    _ensure_default()
+    ids = [d.name for d in _profiles_dir().iterdir() if (d / "profile.json").is_file()]
+    out = [get_profile(i) for i in ids]
+    return sorted(out, key=lambda p: (p["id"] != DEFAULT_PROFILE, p["name"].casefold()))
+
+
+def _check_name(name: str, prid: str | None) -> str:
+    name = name.strip()
+    if not 1 <= len(name) <= 60:
+        raise NadirError("Nom de profil : 1 à 60 caractères")
+    if any(p["name"].casefold() == name.casefold() and p["id"] != prid for p in list_profiles()):
+        raise NadirError("Un profil porte déjà ce nom")
+    return name
+
+
+def save_profile(prid: str | None, name: str | None, values: dict, logo: Path | None, mask: Path | None) -> dict:
+    """New profile (`prid` None) or overwrite of an existing one with the values, logo and mask of a project."""
+    if prid is None:
+        name, prid = _check_name(name or "", None), secrets.token_hex(6)
+    else:
+        name = get_profile(prid)["name"]
+    d = _profile_dir(prid)
+    for src, file in ((logo, "logo.png"), (mask, "mask.png")):
+        if src is not None:
+            _write(d / file, src.read_bytes())
+        else:
+            (d / file).unlink(missing_ok=True)
+    _write(d / "profile.json", json.dumps({"name": name, **{k: values.get(k, v) for k, v in DEFAULTS.items()}}).encode())
+    return get_profile(prid)
+
+
+def rename_profile(prid: str, name: str) -> dict:
+    if prid == DEFAULT_PROFILE:
+        raise NadirError("Le profil « Par défaut » ne peut être ni renommé ni supprimé")
+    p = get_profile(prid)
+    p["name"] = _check_name(name, prid)
+    _write(_profile_dir(prid) / "profile.json", json.dumps({"name": p["name"], **{k: p[k] for k in DEFAULTS}}).encode())
+    return get_profile(prid)
+
+
+def delete_profile(prid: str) -> None:
+    if prid == DEFAULT_PROFILE:
+        raise NadirError("Le profil « Par défaut » ne peut être ni renommé ni supprimé")
+    get_profile(prid)
+    shutil.rmtree(_profile_dir(prid))
+
+
+def profile_settings(prid: str) -> dict:
+    """Project settings copied from a profile: values + its logo and mask (as assets)."""
+    p = get_profile(prid)
+    out = {k: p[k] for k in DEFAULTS}
+    for kind, key in ASSET_KEYS.items():
+        f = _profile_dir(prid) / f"{kind}.png"
+        out[key] = put_asset(f.read_bytes()) if f.is_file() else ""
+    return out
+
+
+# ------------------------------------------------------------------ mask geometry
 def mask_theta_max(m: np.ndarray) -> float:
     """Angle from the nadir (degrees) of the farthest covered pixel of a boolean mask: the top of the zone."""
     ys, xs = np.nonzero(m)
@@ -144,20 +263,16 @@ def mask_theta_max(m: np.ndarray) -> float:
 
 
 def load_mask(path: Path | None) -> np.ndarray | None:
-    """Float mask (576 x 576, 0..1) or None when missing or empty (nothing to cover)."""
+    """Float mask (672 x 672, 0..1) or None when missing or empty (nothing to cover)."""
     if path is None or not Path(path).is_file():
         return None
-    m = np.asarray(Image.open(path).convert("L"), np.float32) / 255
-    if m.shape != (MASK_PX, MASK_PX) or not (m > 0.5).any():
+    im = Image.open(path).convert("L")
+    if im.size not in ((MASK_PX, MASK_PX), (MASK_PX_72, MASK_PX_72)):
+        return None
+    m = np.asarray(_to_frame(im), np.float32) / 255
+    if not (m > 0.5).any():
         return None
     return m
-
-
-def copy_default_mask(pid: str) -> None:
-    if get_defaults()["nadir_shape"] == "mask" and default_mask_path().is_file():
-        dest = mask_path(pid)
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(default_mask_path(), dest)
 
 
 # ------------------------------------------------------------------ geometry
@@ -218,7 +333,7 @@ def _band_map(W: int, H: int, Hb: int, N: int):
     r = (Hb - np.arange(Hb, dtype=np.float32)[:, None] - 0.5)  # rows from the bottom = degrees * pixels per degree
     a = np.radians((np.arange(W, dtype=np.float32)[None, :] + 0.5) / W * 360)
     sx, sy = (c + r * np.sin(a)).ravel(), (c - r * np.cos(a)).ravel()
-    x0, y0 = np.floor(sx).astype(np.int64), np.floor(sy).astype(np.int64)
+    x0, y0 = np.floor(sx).astype(np.int32), np.floor(sy).astype(np.int32)  # int32: half the cached memory
     fx, fy = (sx - x0).astype(np.float32)[:, None], (sy - y0).astype(np.float32)[:, None]
     i = lambda x, y: np.clip(y, 0, N - 1) * N + np.clip(x, 0, N - 1)
     idx = (i(x0, y0), i(x0 + 1, y0), i(x0, y0 + 1), i(x0 + 1, y0 + 1))
@@ -275,7 +390,7 @@ def _fill_known(img, known):
 
 
 def _mask_on_view(geo: Geo, mask: np.ndarray) -> np.ndarray:
-    """The drawn mask (+-72 deg, 4 px/deg) resampled on the azimuthal view of `geo`."""
+    """The drawn mask (+-84 deg, 4 px/deg) resampled on the azimuthal view of `geo`."""
     v, u = np.mgrid[0 : geo.N, 0 : geo.N].astype(np.float32)
     k = MASK_PX / (2 * MASK_VIEW)
     mc = (MASK_PX - 1) / 2
@@ -303,14 +418,18 @@ def _mask_blur_layer(geo: Geo, band, mask: np.ndarray, strength=0.18):
     return np.dstack([fill * w[..., None], w]).astype(np.float32)
 
 
-def _logo_layer(geo: Geo, logo: Path, R: float):
-    """The logo, its longer side spanning the diameter of the disc, centred on the nadir."""
+def _logo_layer(geo: Geo, logo: Path, R: float, rotation: float = 0):
+    """The logo, its longer side spanning the diameter of the disc, centred on the nadir, turned `rotation` degrees
+    clockwise as seen from above."""
     L = Image.open(logo).convert("RGBA")
     px = max(1, int(2 * R * geo.s))
     k = px / max(L.width, L.height)
     L = L.resize((max(1, round(L.width * k)), max(1, round(L.height * k))), Image.LANCZOS)
+    if rotation % 360:  # premultiplied: no dark fringe at the transparent edges
+        L = L.convert("RGBa").rotate(-rotation, Image.BICUBIC, expand=True).convert("RGBA")
     canvas = Image.new("RGBA", (geo.N, geo.N), (0, 0, 0, 0))
-    canvas.alpha_composite(L, (int(geo.c - L.width / 2), int(geo.c - L.height / 2)))
+    x, y = int(geo.c - L.width / 2), int(geo.c - L.height / 2)  # negative: a large logo wider than the preview view
+    canvas.alpha_composite(L, (max(x, 0), max(y, 0)), (max(-x, 0), max(-y, 0)))
     a = np.asarray(canvas, np.float32) / 255
     return np.dstack([a[..., :3] * 255 * a[..., 3:], a[..., 3:]]).astype(np.float32)
 
@@ -319,14 +438,14 @@ def _band_deg(mode: str, R: float) -> float:
     return (R * math.sqrt(2) if mode == "logo" else R + FEATHER) + 2
 
 
-def _layer(geo: Geo, band, mode: str, R: float, logo: Path | None, mask: np.ndarray | None = None):
+def _layer(geo: Geo, band, mode: str, R: float, logo: Path | None, mask: np.ndarray | None = None, rotation: float = 0):
     if mode == "blur" and mask is not None:
         return _mask_blur_layer(geo, band, mask)
     if mode == "blur":
         return _blur_layer(geo, band, R)
     if logo is None or not Path(logo).is_file():
         raise NadirError("Aucun logo : choisissez une image PNG dans les réglages")
-    return _logo_layer(geo, logo, R)
+    return _logo_layer(geo, logo, R, rotation)
 
 
 def _check(mode: str, size: float) -> None:
@@ -550,7 +669,8 @@ def mask_band_deg(mask: np.ndarray) -> float:
     return mask_theta_max(mask > 0.5) + FEATHER + 2
 
 
-def render(src: Path, mode: str, size: float, logo: Path | None = None, mask_file: Path | None = None) -> bytes:
+def render(src: Path, mode: str, size: float, logo: Path | None = None, mask_file: Path | None = None,
+           rotation: float = 0) -> bytes:
     """New JPEG bytes of `src` with the nadir covered; only the bottom MCU rows differ.
     `mask_file`: a drawn zone (blur only) in place of the disc; missing or empty = the picture unchanged."""
     _check(mode, size)
@@ -575,7 +695,7 @@ def render(src: Path, mode: str, size: float, logo: Path | None = None, mask_fil
     band = np.asarray(Image.open(io.BytesIO(raw)).convert("RGB"), np.float32)
     if band.shape[:2] != (geo.Hb, W):
         raise NadirError("Découpe de la bande du nadir inattendue")
-    lb = geo.az_to_band(_layer(geo, band, mode, size, logo, mask))
+    lb = geo.az_to_band(_layer(geo, band, mode, size, logo, mask, rotation))
     new = np.clip(lb[..., :3] + band * (1 - lb[..., 3:]) + 0.5, 0, 255).astype(np.uint8)
     with tempfile.TemporaryDirectory(prefix="pss-nadir-") as d:
         bp = Path(d) / "band.jpg"
@@ -622,9 +742,9 @@ def sample_image() -> bytes:
 
 
 def preview(src: Path | bytes | None, mode: str, size: float, logo: Path | None = None, px: int = 360,
-            shape: str = "disc", mask_file: Path | None = None) -> bytes:
+            shape: str = "disc", mask_file: Path | None = None, rotation: float = 0) -> bytes:
     """JPEG of the view looking down (nadir at the centre), with the blur or logo, from a reduced decoding.
-    shape "mask": fixed view of +-72 degrees (the frame of the drawing), covered by the drawn zone if any."""
+    shape "mask": fixed view of +-84 degrees (the frame of the drawing), covered by the drawn zone if any."""
     drawing = shape == "mask" and mode == "blur"
     mask = load_mask(mask_file) if drawing else None
     if mode != "none":
@@ -638,7 +758,7 @@ def preview(src: Path | bytes | None, mode: str, size: float, logo: Path | None 
     band = np.asarray(im.crop((0, geo.Y0, W, H)), np.float32)
     az = geo.band_to_az(band)
     if mode != "none" and not (drawing and mask is None):
-        layer = _layer(geo, band, mode, size, logo, mask)
+        layer = _layer(geo, band, mode, size, logo, mask, rotation)
         az = layer[..., :3] + az * (1 - layer[..., 3:])
     out = Image.fromarray(np.clip(az + 0.5, 0, 255).astype(np.uint8))
     rad = int(geo.deg_b * geo.s)

@@ -77,18 +77,26 @@ def _prepare_dir(path: Path, project_id: str, protected: set[str]) -> None:
     path.mkdir(parents=True, exist_ok=True)
 
 
+def _nadir_workers(cfg: tuple | None) -> int:
+    """A wide zone doubles the band, hence the memory of a render (~1 GB at 75° on 5760 x 2880): 2 at a time."""
+    wide = cfg and (cfg[3] is not None or cfg[1] > 45)  # a drawn zone may reach 75° too
+    return min(2, NADIR_WORKERS) if wide else NADIR_WORKERS
+
+
 def _nadir_config(conn, mode: str, pid: str | None = None) -> tuple | None:
-    """(mode, size, logo, drawn mask) when the export covers the nadir: copy mode only, 360° ride projects, jpegtran present."""
+    """(mode, size, logo, drawn mask, logo rotation) when the export covers the nadir: copy mode only, 360° ride
+    projects, jpegtran present."""
     st = db.get_settings(conn)
     m = st.get("nadir_mode", "none")
     if mode != "copy" or m not in ("blur", "logo") or db.get_meta(conn, "kind", "ride") == "panoramax" or not nadir.available():
         return None
     mask = None
     if m == "blur" and st.get("nadir_shape") == "mask" and pid:
-        mask = nadir.mask_path(pid)
+        mask = nadir.asset(st, "mask", pid)
         if nadir.load_mask(mask) is None:
             return None  # empty zone: nothing to cover
-    return (m, float(st.get("nadir_size", nadir.DEFAULTS["nadir_size"])), nadir.logo_path(), mask)
+    return (m, float(st.get("nadir_size", nadir.DEFAULTS["nadir_size"])), nadir.asset(st, "logo", pid), mask,
+            st.get("nadir_logo_rotation", 0))
 
 
 def plan(conn, sequence_ids: list[int] | None) -> list[dict]:
@@ -328,7 +336,7 @@ def run(
         problems: dict[str, str] = {}
         nadir_failed: dict[str, str] = {}  # photos copied without the nadir (not a failed export)
         batches = [items[i : i + BATCH] for i in range(0, len(items), BATCH)]
-        with ThreadPoolExecutor(config.WORKERS) as pool, ThreadPoolExecutor(NADIR_WORKERS) as nadir_pool:
+        with ThreadPoolExecutor(config.WORKERS) as pool, ThreadPoolExecutor(_nadir_workers(nadir_cfg)) as nadir_pool:
             for n, pb, nf in pool.map(do_batch, batches):
                 problems.update(pb)
                 nadir_failed.update(nf)

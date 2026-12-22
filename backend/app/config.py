@@ -33,6 +33,7 @@ DEFAULT_SETTINGS = {
     # Nadir (#80, nadir.py): none / blur / logo, radius of the covered disc in degrees
     "nadir_mode": "none",
     "nadir_size": 25.0,
+    "nadir_logo_rotation": 0,
 }
 
 
