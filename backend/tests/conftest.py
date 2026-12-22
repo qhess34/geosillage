@@ -31,6 +31,18 @@ def samples(tmp_path_factory) -> Path:
     return out
 
 
+@pytest.fixture(scope="session")
+def mpo_samples(tmp_path_factory) -> Path:
+    """Same ride as GoPro MAX files really are: MPO (APP2 MPF index + preview JPEG after the main picture)."""
+    out = tmp_path_factory.mktemp("mpo") / "sortie"
+    subprocess.run(
+        [sys.executable, str(ROOT / "tools" / "make_samples.py"), str(out), "--count", "30", "--width", "512", "--seed", "4", "--mpo"],
+        check=True,
+        capture_output=True,
+    )
+    return out
+
+
 def tree_hash(root: Path) -> dict[str, str]:
     return {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(root.rglob("*")) if p.is_file()}
 

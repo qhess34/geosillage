@@ -285,3 +285,87 @@ def test_drawn_zone_thin_erased_stroke_shows_the_picture_and_does_not_darken_the
     zone = (m > 0.99) & ~dark
     fill = lay[..., :3][zone] / lay[..., 3:][zone]
     assert fill.min() > 100  # the dark stroke contents did not leak into the colours covering the zone
+
+
+# ------------------------------------------------------------------ MPO (GoPro MAX / MAX 2: preview JPEG after the main one)
+def _mpo(path, W=1024, H=512):
+    im = Image.effect_mandelbrot((W, H), (-2, -1.2, 1, 1.2), 60).convert("RGB")
+    pv = Image.effect_mandelbrot((W // 8, H // 8), (-1, -1, 1, 1), 30).convert("RGB")
+    exif = Image.Exif()
+    exif[0x010F] = "GoPro"
+    xmp = (b'<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
+           b'<rdf:Description xmlns:GPano="http://ns.google.com/photos/1.0/panorama/" GPano:ProjectionType="equirectangular"/>'
+           b'</rdf:RDF></x:xmpmeta>')
+    im.save(path, "MPO", save_all=True, append_images=[pv], quality=88, exif=exif, xmp=xmp)
+    return path
+
+
+def _second(b: bytes) -> bytes:
+    """Bytes of the 2nd image according to the MPF index."""
+    mp = nadir._mpf(b)
+    _, size, off = nadir._mpf_entries(b, mp)[1]
+    return b[mp[1] + off : mp[1] + off + size]
+
+
+def _validate(p):
+    r = subprocess.run(["exiftool", "-validate", "-warning", "-a", "-s3", str(p)], capture_output=True, text=True)
+    return sorted(line for line in r.stdout.splitlines() if "xpacket" not in line)
+
+
+@pytest.mark.parametrize("mode", ["blur", "logo"])
+def test_render_mpo_keeps_the_preview_and_fixes_the_mpf_index(tmp_path, mode):
+    src = _mpo(tmp_path / "a.jpg")
+    assert Image.open(src).format == "MPO"
+    orig = src.read_bytes()
+    logo = tmp_path / "logo.png"
+    Image.new("RGBA", (200, 100), (200, 30, 30, 200)).save(logo)
+    out = nadir.render(src, mode, 25, logo)
+    geo = nadir.Geo(1024, 512, nadir._band_deg(mode, 25), 16)
+    # outside the band: identical; APP segments identical except the MP entries (size of image 1, offset of image 2)
+    assert _crop(out, 1024, geo.Y0, tmp_path) == _crop(orig, 1024, geo.Y0, tmp_path)
+    a, b = nadir.app_segments(out), nadir.app_segments(orig)
+    assert len(a) == len(b) and [x == y for x, y in zip(a, b)].count(False) == 1
+    eo, en = nadir._mpf_entries(orig, nadir._mpf(orig)), nadir._mpf_entries(out, nadir._mpf(out))
+    assert en[0][1] != eo[0][1] and out[en[0][1] - 2 : en[0][1]] == b"\xff\xd9"
+    assert _second(out) == _second(orig) and out.endswith(orig[eo[0][1]:])  # preview byte for byte
+    p = tmp_path / "out.jpg"
+    p.write_bytes(out)
+    with Image.open(p) as r:
+        assert r.format == "MPO" and r.n_frames == 2 and r.size == (1024, 512)
+        r.seek(1)
+        assert r.size == (128, 64)
+    assert _validate(p) == _validate(src)  # no new ExifTool error or warning
+    mp2 = lambda f: subprocess.run(["exiftool", "-b", "-MPImage2", str(f)], capture_output=True)
+    assert mp2(p).stdout == _second(orig) and b"Error" not in mp2(p).stderr  # ExifTool follows the fixed index
+    # ExifTool still reads it and can write it (export writes the tags after the nadir)
+    subprocess.run(["exiftool", "-q", "-overwrite_original", "-GPSLatitude=44", str(p)], check=True)
+    with Image.open(p) as r:
+        assert r.n_frames == 2
+
+
+def test_render_mpo_refuses_an_inconsistent_index(tmp_path):
+    src = _mpo(tmp_path / "a.jpg")
+    b = bytearray(src.read_bytes())
+    mp = nadir._mpf(bytes(b))
+    b[mp[3] + 4 : mp[3] + 8] = struct.pack(mp[2] + "I", 100)  # size of image 1: wrong
+    src.write_bytes(bytes(b))
+    with pytest.raises(nadir.NadirError, match="MPF incohérent"):
+        nadir.render(src, "blur", 25)
+
+
+def test_export_copy_of_mpo_samples(mpo_samples, tmp_path):
+    from .test_import import wait_jobs
+
+    with TestClient(main.app) as c:
+        pid = c.post("/api/projects", json={"name": "M"}).json()["id"]
+        c.post(f"/api/projects/{pid}/import", json={"paths": [str(mpo_samples)]})
+        wait_jobs(c, pid)
+        c.patch(f"/api/projects/{pid}", json={"settings": {"nadir_mode": "blur", "nadir_size": 20}})
+        rep = _export(c, pid, tmp_path / "out")
+        assert rep["nadir_applied"] == rep["count"] > 0 and not rep.get("nadir_failed") and rep["problems"] == {}
+        f = sorted((tmp_path / "out").glob("*/0001_*"))[0]
+        src = next(mpo_samples.rglob(f.name.split("_", 1)[1]))
+        assert Image.open(src).format == "MPO"
+        with Image.open(f) as r:
+            assert r.format == "MPO" and r.n_frames == 2
+        assert _second(f.read_bytes()) == _second(src.read_bytes())

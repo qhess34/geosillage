@@ -56,6 +56,8 @@ EN: dict[str, str] = {
     "Réglage du nadir invalide": "Invalid nadir setting",
     "jpegtran introuvable (paquet libjpeg-turbo-progs) : nadir indisponible": "jpegtran not found (package libjpeg-turbo-progs): nadir unavailable",
     "Pas une image JPEG": "Not a JPEG picture",
+    "Index MPF illisible : nadir non appliqué": "Unreadable MPF index: nadir not applied",
+    "Index MPF incohérent : nadir non appliqué": "Inconsistent MPF index: nadir not applied",
     "Découpe de la bande du nadir inattendue": "Unexpected crop of the nadir band",
     "Nadir impossible dans un projet Panoramax (photos restées sur l'instance)": "No nadir in a Panoramax project (pictures stay on the instance)",
     "Nadir réservé aux photos 360°": "Nadir only for 360° pictures",
