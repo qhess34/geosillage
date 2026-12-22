@@ -496,26 +496,31 @@ offsets des suivantes (relatifs à l'en-tête MP) décalés. Échantillons : `ma
 `mpo_samples` : `gopro`) ; `test_nadir._gopro_real` reproduit la structure d'un fichier réel (EXIF MM + MakerNote,
 XMP, MPF MM après les APP1, APP6 de 10 ko) ; vraie photo GoPro MAX : `backend/tests/data/gopromax.JPG` (jpegtran `-copy all` y ajoutait un APP0 JFIF de 18 o : cause des échecs).
 
-Réglages : `nadir_mode` / `nadir_size` dans `DEFAULT_SETTINGS` (par projet, refusés pour un projet Panoramax ou de
-photos plates) ; défauts globaux dans `<DATA_DIR>/defaults.json` (`PUT /api/nadir/defaults`), copiés à la création
-d'un projet ; logo unique `<DATA_DIR>/nadir_logo.png` (PNG validé et réencodé). `GET /api/nadir` : `available`
-(jpegtran, `PSS_JPEGTRAN` sinon `PATH`, vérifié au démarrage), `logo`, `defaults`. Aperçu
-(`…/nadir/preview?mode&size&photo`) : décodage réduit (`draft` 1/4), calque composé directement en vue azimutale.
+Réglages : `nadir_mode` / `nadir_size` / `nadir_shape` / `nadir_logo_rotation` dans `DEFAULT_SETTINGS` (par projet,
+refusés pour un projet Panoramax ou de photos plates). La rotation (`_logo_layer`) tourne le PNG, prémultiplié, après
+mise à l'échelle, sens horaire vu de dessus. Logo et masque : settings `nadir_logo` / `nadir_mask` = sha256 d'un fichier
+immuable `<DATA_DIR>/nadir_assets/` (`""` = aucun) ; clé absente (projet antérieur) = ancien logo global
+`nadir_logo.png` et `nadir_masks/<pid>.png`, plus jamais écrits. Annulation : `undo.NADIR_KEY` journalise à part les
+seules clés `nadir_*` des settings. **Profils** : `<DATA_DIR>/nadir_profiles/<id>/` (`profile.json`, `logo.png`,
+`mask.png`) ; `default` (« Par défaut ») créé au premier accès depuis les anciens `defaults.json`, logo et masque ; un
+nouveau projet le copie. API : `GET /api/nadir` (`available` = jpegtran, `profiles`, `logo` du `?project=`),
+`/api/nadir/profiles[/{id}]`, `POST /api/projects/{pid}/nadir/profile/{id}` (copie dans le projet, annulable),
+`GET/PUT/DELETE /api/projects/{pid}/nadir/logo|mask`. Aperçu (`…/nadir/preview?mode&size&photo&rotation`) : décodage
+réduit (`draft` 1/4), calque composé directement en vue azimutale.
 
 Export (`exporter._nadir_config`) : **mode `copy` seulement**, photos `is_360`, projet sortie, jpegtran présent. La
-copie (`copy_one`, pool de `NADIR_WORKERS` ≤ 4 rendus simultanés, ~0,5 Go au plus en 8K) écrit le rendu à la place
+copie (`copy_one`, pool de `NADIR_WORKERS` ≤ 4 rendus simultanés ; 2 au-delà de 45° ou avec une zone dessinée : en
+5760 × 2880, ~0,5 Go par rendu à 45°, ~1 Go et ~3,5 s à 75°) écrit le rendu à la place
 de la copie brute, **avant ExifTool** : jpegtran garde les segments APP, et les balises écrites ensuite sont relues
 par la vérification habituelle sur le fichier final. Échec du rendu → copie brute, raison dans
 `report.nadir_failed` (pas un échec de l'export) ; `report.nadir` / `nadir_applied`.
 
-**Zone dessinée** (`nadir_shape = mask`, blur seulement) : PNG 'L' 576 × 576 de la vue azimutale (±72°, 4 px/°),
-fixe dans le repère caméra, un par projet `<DATA_DIR>/nadir_masks/<pid>.png` (id validé par `db.project_dir`, supprimé
-avec le projet) ; défaut des nouveaux projets `<DATA_DIR>/nadir_mask.png` (copié par `PUT /api/nadir/defaults`
-`mask_from`, puis à la création). `save_mask` binarise (canal alpha sinon luminance), refuse vide ou au-delà de 60°
-(`MASK_LIMIT`). `GET/PUT/DELETE /api/projects/{pid}/nadir/mask`. Rendu `_mask_blur_layer` : remplissage par diffusion
+**Zone dessinée** (`nadir_shape = mask`, blur seulement) : PNG 'L' 672 × 672 de la vue azimutale (±84°, 4 px/° ; un ancien masque 576 px ±72° est centré, pixel pour pixel, à la lecture),
+fixe dans le repère caméra. `png_mask` binarise (canal alpha sinon luminance), refuse vide ou au-delà de 75°
+(`MASK_LIMIT`). Rendu `_mask_blur_layer` : remplissage par diffusion
 (`_fill_known`, push-pull) depuis les pixels hors masque (trous de gomme exclus : seul le contour extérieur de la zone fournit les couleurs ; un trou laisse revoir la photo, fondu des deux côtés), flou fort, alpha = fondu gaussien (~`FEATHER`). Bande de
 `render` = `mask_band_deg` = point le plus haut du masque + fondu + 2°, arrondie au MCU ; masque vide ou absent =
-photo inchangée, et `_nadir_config` renvoie None. Aperçu en `shape=mask` : vue fixe ±72° (cadre du dessin, `MaskCanvas`).
+photo inchangée, et `_nadir_config` renvoie None. Aperçu en `shape=mask` : vue fixe ±84° (cadre du dessin, `MaskCanvas`).
 
 ## Détection des sauts GPS
 

@@ -3,9 +3,9 @@ import { expect, newProject, openProject, test } from './helpers'
 // 1x1 red PNG
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64')
 
-test('nadir : floutage, logo, aperçu et réglage par défaut', async ({ page, request }) => {
-  const pid = await newProject(request, 'Réglages du nadir')
-  await openProject(page, 'Réglages du nadir')
+test('nadir : floutage, logo, rotation et aperçu', async ({ page, request }) => {
+  const pid = await newProject(request, 'Logo du nadir') // not « Réglages… »: openProject matches a substring
+  await openProject(page, 'Logo du nadir')
   await page.getByRole('button', { name: /Réglages/ }).click()
   const sec = page.locator('.nadir-settings')
   await expect(sec).toContainText('pôle bas')
@@ -14,34 +14,62 @@ test('nadir : floutage, logo, aperçu et réglage par défaut', async ({ page, r
   await expect(preview).toBeVisible()
   await expect.poll(() => preview.evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth)).toBe(360)
   await sec.getByLabel('Taille (rayon)').fill('30')
-  await sec.getByRole('button', { name: 'Enregistrer' }).click()
+  await sec.getByRole('button', { name: 'Enregistrer', exact: true }).click()
   await expect(sec).toContainText('Enregistré pour ce projet')
-  const s = (await (await request.get(`/api/projects/${pid}`)).json()).settings
+  const settings = async () => (await (await request.get(`/api/projects/${pid}`)).json()).settings
+  const s = await settings()
   expect([s.nadir_mode, s.nadir_size]).toEqual(['blur', 30])
   // logo: none yet, then uploaded (stored by the server, shown with the preview)
   await sec.getByLabel('Logo', { exact: true }).check()
   await expect(sec).toContainText('Aucun logo')
   await sec.getByTestId('nadir-logo-file').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: PNG })
   await expect(sec.getByRole('img', { name: 'Logo' })).toBeVisible()
+  await sec.getByLabel('Rotation du logo (degrés)').fill('90')
+  await expect(preview).toHaveAttribute('src', /rotation=90/)
   await expect.poll(() => preview.evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth)).toBe(360)
-  await sec.getByRole('button', { name: 'Utiliser pour les nouveaux projets' }).click()
-  await expect(sec).toContainText('nouveaux projets enregistré')
-  expect((await (await request.get('/api/nadir')).json()).defaults).toEqual({ nadir_mode: 'logo', nadir_size: 30, nadir_shape: 'disc' })
-  // back to the initial state for the other tests
-  await request.put('/api/nadir/defaults', { data: { nadir_mode: 'none', nadir_size: 25, nadir_shape: 'disc' } })
-  await request.delete('/api/nadir/logo')
+  await sec.getByRole('button', { name: 'Enregistrer', exact: true }).click()
+  await expect.poll(async () => (await settings()).nadir_logo_rotation).toBe(90)
 })
 
-test('nadir : zone dessinée (pinceau, gomme, polygone), aperçu et enregistrement', async ({ page, request }) => {
-  const pid = await newProject(request, 'Zone du nadir')
-  await openProject(page, 'Zone du nadir')
+test('nadir : enregistrer, choisir, renommer et supprimer un profil', async ({ page, request }) => {
+  await newProject(request, 'Profil source')
+  await openProject(page, 'Profil source')
+  await page.getByRole('button', { name: /Réglages/ }).click()
+  const sec = page.locator('.nadir-settings')
+  await sec.getByLabel('Floutage').check()
+  await sec.getByLabel('Taille (rayon)').fill('40')
+  await sec.getByLabel('Nom du profil').fill('<b>Perche</b>')
+  await sec.getByRole('button', { name: 'Enregistrer comme nouveau profil' }).click()
+  await expect(sec).toContainText('Profil « <b>Perche</b> » enregistré')
+
+  const pid = await newProject(request, 'Profil cible')
+  await openProject(page, 'Profil cible')
+  await page.getByRole('button', { name: /Réglages/ }).click()
+  await sec.getByTestId('nadir-profile').selectOption({ label: '<b>Perche</b>' })
+  await expect(sec).toContainText('Profil appliqué')
+  await expect(sec.getByLabel('Taille (rayon)')).toHaveValue('40')
+  expect((await (await request.get(`/api/projects/${pid}`)).json()).settings.nadir_size).toBe(40)
+
+  await sec.getByLabel('Nom du profil').fill('Casque')
+  await sec.getByRole('button', { name: 'Renommer' }).click()
+  await expect(sec).toContainText('Profil « Casque » enregistré')
+  await sec.getByRole('button', { name: 'Supprimer le profil' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Supprimer le profil' }).click()
+  await expect(sec.getByTestId('nadir-profile').locator('option')).toHaveText(['Appliquer un profil…', 'Par défaut'])
+})
+
+test('nadir : zone dessinée (pinceau, gomme, polygone), aperçu et enregistrement', async ({ page, request }, info) => {
+  const name = `Zone du nadir ${info.retry}` // a retry finds the project of the first attempt
+  const pid = await newProject(request, name)
+  await openProject(page, name)
   await page.getByRole('button', { name: /Réglages/ }).click()
   const sec = page.locator('.nadir-settings')
   await sec.getByLabel('Floutage').check()
   await sec.getByLabel('Zone dessinée').check()
   const cv = sec.getByTestId('nadir-canvas')
   await expect(cv).toBeVisible()
-  await expect(sec).toContainText('60°')
+  await expect(sec).toContainText('75°')
+  await cv.scrollIntoViewIfNeeded() // below the fold of the window: the mouse would miss it
   let box = (await cv.boundingBox())!
   const at = (fx: number, fy: number) => ({ x: box.x + box.width * fx, y: box.y + box.height * fy })
   const mask = async () => request.get(`/api/projects/${pid}/nadir/mask`)
@@ -82,7 +110,7 @@ test('nadir : zone dessinée (pinceau, gomme, polygone), aperçu et enregistreme
   await page.mouse.move(at(0.52, 0.55).x, at(0.52, 0.55).y, { steps: 3 })
   await page.mouse.up()
   await expect.poll(async () => (await mask()).status()).toBe(200)
-  await sec.getByRole('button', { name: 'Enregistrer' }).click()
+  await sec.getByRole('button', { name: 'Enregistrer', exact: true }).click()
   await expect(sec).toContainText('Enregistré pour ce projet')
   expect((await (await request.get(`/api/projects/${pid}`)).json()).settings.nadir_shape).toBe('mask')
   await sec.getByRole('button', { name: 'Revenir au disque' }).click()
