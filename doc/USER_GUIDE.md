@@ -176,6 +176,8 @@ shows the view looking down on the picture shown (else the first one, or a sampl
 project (the logo and the drawing are saved at once); `Ctrl+Z` undoes. Applied **only by an export in Copy mode** (§ 8).
 Greyed out in a Panoramax project, for flat pictures, or when `jpegtran` (package `libjpeg-turbo-progs`) is missing.
 
+Nadir works on real GoPro MAX 360° pictures (JPEG files with an embedded preview, called MPO): metadata (EXIF, XMP, GoPro) and the embedded preview are kept unchanged; only the bottom band is rewritten, the rest of the picture is never recompressed. A picture that cannot be processed is copied without nadir and reported in the export history.
+
 **Nadir profiles** (one per equipment: helmet, pole…): a profile holds mode, shape, size, rotation, logo and zone, for
 all rides. *Profile* picks one: its settings are copied into the project and remain editable. *Save as new profile*
 (with a name) or *Overwrite profile* (confirmation) take the settings shown; *Rename* takes the typed name; *Delete
