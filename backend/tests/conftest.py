@@ -33,10 +33,10 @@ def samples(tmp_path_factory) -> Path:
 
 @pytest.fixture(scope="session")
 def mpo_samples(tmp_path_factory) -> Path:
-    """Same ride as GoPro MAX files really are: MPO (APP2 MPF index + preview JPEG after the main picture)."""
+    """Same ride as GoPro MAX files really are: MPO (APP2 MPF index + preview JPEG), length of image 1 under-declared."""
     out = tmp_path_factory.mktemp("mpo") / "sortie"
     subprocess.run(
-        [sys.executable, str(ROOT / "tools" / "make_samples.py"), str(out), "--count", "30", "--width", "512", "--seed", "4", "--mpo"],
+        [sys.executable, str(ROOT / "tools" / "make_samples.py"), str(out), "--count", "30", "--width", "512", "--seed", "4", "--mpo", "gopro"],
         check=True,
         capture_output=True,
     )
