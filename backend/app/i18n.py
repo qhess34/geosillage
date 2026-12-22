@@ -56,7 +56,7 @@ EN: dict[str, str] = {
     "Image trop lourde (10 Mo au plus)": "Picture too large (10 MB at most)",
     "Le masque doit être une image PNG": "The mask must be a PNG picture",
     "Zone vide : dessinez la zone à flouter": "Empty zone: draw the area to blur",
-    "La zone dépasse 60° depuis le nadir": "The zone goes beyond 60° from the nadir",
+    "La zone dépasse 75° depuis le nadir": "The zone goes beyond 75° from the nadir",
     "Aucune zone dessinée": "No drawn zone",
     "Mode de nadir inconnu": "Unknown nadir mode",
     "Taille du nadir hors limites": "Nadir size out of range",

@@ -87,7 +87,9 @@ def test_settings_logo_and_preview(tmp_path, samples):
         assert r.json()["settings"]["nadir_mode"] == "logo"
         r = c.patch(f"/api/projects/{pid}", json={"settings": {"nadir_mode": "x"}}, headers=EN)
         assert r.status_code == 422 and "nadir" in r.json()["detail"]
-        assert c.patch(f"/api/projects/{pid}", json={"settings": {"nadir_size": 80}}).status_code == 422
+        assert c.patch(f"/api/projects/{pid}", json={"settings": {"nadir_size": 76}}).status_code == 422
+        assert c.patch(f"/api/projects/{pid}", json={"settings": {"nadir_size": 75}}).status_code == 200
+        c.patch(f"/api/projects/{pid}", json={"settings": {"nadir_size": 20}})
         assert c.patch(f"/api/projects/{pid}", json={"settings": {"nadir_logo_rotation": 360}}).status_code == 422
         # logo: PNG only, per project
         url = f"/api/projects/{pid}/nadir/logo"
@@ -223,7 +225,7 @@ def test_nadir_only_in_copy_mode(tmp_path):
 
 # ------------------------------------------------------------------ drawn zone
 def _mask_png(shapes=()):
-    """576 x 576 RGBA mask (alpha = covered): `shapes` = (cx, cy, rx, ry) ellipses in degrees from the nadir (x right, y down)."""
+    """672 x 672 RGBA mask (alpha = covered): `shapes` = (cx, cy, rx, ry) ellipses in degrees from the nadir (x right, y down)."""
     from PIL import ImageDraw
 
     im = Image.new("RGBA", (nadir.MASK_PX, nadir.MASK_PX), (255, 255, 255, 0))
@@ -261,10 +263,10 @@ def test_drawn_zone_validation_and_api(tmp_path, samples):
         url = f"/api/projects/{pid}/nadir/mask"
         assert c.get(url).status_code == 404
         assert c.put(url, content=_mask_png(), headers=EN).json()["detail"] == "Empty zone: draw the area to blur"
-        assert c.put(url, content=_mask_png([(0, 0, 61, 61)]), headers=EN).json()["detail"] == "The zone goes beyond 60° from the nadir"
+        assert c.put(url, content=_mask_png([(0, 0, 76, 76)]), headers=EN).json()["detail"] == "The zone goes beyond 75° from the nadir"
         assert c.put(url, content=b"x", headers=EN).status_code == 400
         assert c.put(url, content=_mask_png([(0, 0, 40, 40)])).status_code == 204
-        assert Image.open(io.BytesIO(c.get(url).content)).size == (576, 576)
+        assert Image.open(io.BytesIO(c.get(url).content)).size == (672, 672)
         assert c.put("/api/projects/not-an-id/nadir/mask", content=_mask_png([(0, 0, 9, 9)])).status_code in (404, 400)
         r = c.get(f"/api/projects/{pid}/nadir/preview?mode=blur&shape=mask")
         assert r.status_code == 200 and Image.open(io.BytesIO(r.content)).size == (360, 360)
@@ -290,7 +292,7 @@ def test_export_with_drawn_zone(samples, tmp_path):
 
 
 def _zone(*ops):
-    """Float mask (576 x 576) from (kind, box, fill) ops in mask pixels, kind ellipse; fill 255 = covered, 0 = erased."""
+    """Float mask (672 x 672) from (kind, box, fill) ops in mask pixels, kind ellipse; fill 255 = covered, 0 = erased."""
     from PIL import ImageDraw
 
     im = Image.new("L", (nadir.MASK_PX, nadir.MASK_PX), 0)
@@ -630,3 +632,40 @@ def test_export_rotated_logo_on_a_real_photo(tmp_path):
     assert du > 8 and abs(dv) < 2
     geo = nadir.Geo(5760, 2880, nadir._band_deg("logo", 25), 16)
     assert _crop(out, 5760, geo.Y0, tmp_path) == _crop(src.read_bytes(), 5760, geo.Y0, tmp_path)
+
+
+def test_former_576_mask_keeps_its_zone(tmp_path):
+    old = Image.new("L", (576, 576), 0)
+    old.paste(255, (300, 280, 340, 330))
+    old.save(tmp_path / "old.png")
+    m = nadir.load_mask(tmp_path / "old.png")
+    assert m.shape == (672, 672) and np.array_equal(m[48:-48, 48:-48] * 255, np.asarray(old, np.float32)) and m.sum() == 40 * 50
+    buf = io.BytesIO()
+    old.save(buf, "PNG")
+    assert np.array_equal(np.asarray(Image.open(io.BytesIO(nadir.png_mask(buf.getvalue())))) / 255, m)
+
+
+@pytest.mark.parametrize("mode,rotation", [("blur", 0), ("logo", 45), ("mask", 0)])
+def test_render_and_preview_at_the_largest_size(tmp_path, mode, rotation):
+    src = Path(__file__).parent / "data" / "gopromax.JPG"
+    logo, mask = tmp_path / "logo.png", None
+    Image.new("RGBA", (200, 200), (200, 30, 30, 255)).save(logo)
+    if mode == "mask":
+        mode, mask = "blur", tmp_path / "m.png"
+        nadir.save_mask(_mask_png([(0, 0, 75, 75)]), mask)
+    out = nadir.render(src, mode, 75, logo, mask, rotation=rotation)
+    band = nadir.mask_band_deg(nadir.load_mask(mask)) if mask else nadir._band_deg(mode, 75)
+    geo = nadir.Geo(5760, 2880, band, 16)
+    assert _crop(out, 5760, geo.Y0, tmp_path) == _crop(src.read_bytes(), 5760, geo.Y0, tmp_path)
+    shape = "mask" if mask else "disc"
+    assert Image.open(io.BytesIO(nadir.preview(src, mode, 75, logo, shape=shape, mask_file=mask, rotation=rotation))).size == (360, 360)
+
+
+def test_concurrent_first_projects(tmp_path, monkeypatch):
+    """The default profile is created by whichever request comes first: none may fail."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    for i in range(20):
+        monkeypatch.setattr(config, "DATA_DIR", tmp_path / str(i))
+        with ThreadPoolExecutor(8) as pool:
+            assert len(list(pool.map(lambda _: nadir.profile_settings("default"), range(8)))) == 8

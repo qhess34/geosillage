@@ -33,10 +33,11 @@ MODES = ("none", "blur", "logo")
 DEFAULTS = {"nadir_mode": "none", "nadir_size": 25.0, "nadir_shape": "disc",
             "nadir_logo_rotation": 0}  # size: radius of the covered disc (degrees); rotation: logo, clockwise from above
 SHAPES = ("disc", "mask")
-MASK_VIEW = 72.0  # a drawn mask is a square PNG of the azimuthal view covering +-72 degrees from the nadir...
-MASK_PX = 576  # ... at 4 px per degree
-MASK_LIMIT = 60.0  # ... where only the first 60 degrees may be covered
-SIZE_MIN, SIZE_MAX = 5.0, 45.0
+MASK_VIEW = 84.0  # a drawn mask is a square PNG of the azimuthal view covering +-84 degrees from the nadir...
+MASK_PX = 672  # ... at 4 px per degree
+MASK_PX_72 = 576  # former frame (+-72 degrees, same scale): centred in the new one, pixel for pixel
+MASK_LIMIT = 75.0  # ... where only the first 75 degrees may be covered
+SIZE_MIN, SIZE_MAX = 5.0, 75.0
 FEATHER = 4.0  # degrees of soft edge outside the disc
 LOGO_MAX_BYTES = 10_000_000
 LOGO_MAX_PX = 2048
@@ -74,7 +75,7 @@ def put_asset(data: bytes) -> str:
 
 def _write(p: Path, data: bytes) -> None:
     p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(p.name + ".tmp")
+    tmp = p.with_name(f"{p.name}.{secrets.token_hex(4)}.tmp")  # unique: concurrent requests write the same files
     tmp.write_bytes(data)
     tmp.replace(p)
 
@@ -118,8 +119,17 @@ def png_logo(data: bytes) -> bytes:
     return buf.getvalue()
 
 
+def _to_frame(a: Image.Image) -> Image.Image:
+    """A mask in the 672 px frame: a former 576 px one is only padded, any other size is scaled to it."""
+    if a.size == (MASK_PX_72, MASK_PX_72):
+        out = Image.new("L", (MASK_PX, MASK_PX), 0)
+        out.paste(a, ((MASK_PX - MASK_PX_72) // 2,) * 2)
+        return out
+    return a if a.size == (MASK_PX, MASK_PX) else a.resize((MASK_PX, MASK_PX), Image.BILINEAR)
+
+
 def png_mask(data: bytes) -> bytes:
-    """Validate a drawn mask (PNG, alpha channel or luminance = covered zone) and re-encode it as 576 x 576 'L'."""
+    """Validate a drawn mask (PNG, alpha channel or luminance = covered zone) and re-encode it as 672 x 672 'L'."""
     if len(data) > LOGO_MAX_BYTES:
         raise NadirError("Image trop lourde (10 Mo au plus)")
     try:
@@ -133,11 +143,11 @@ def png_mask(data: bytes) -> bytes:
         raise
     except Exception:
         raise NadirError("Le masque doit être une image PNG") from None
-    a = a.resize((MASK_PX, MASK_PX), Image.BILINEAR).point(lambda v: 255 if v > 127 else 0)
+    a = _to_frame(a).point(lambda v: 255 if v > 127 else 0)
     if not np.asarray(a).any():
         raise NadirError("Zone vide : dessinez la zone à flouter")
     if mask_theta_max(np.asarray(a) > 0) > MASK_LIMIT + 0.5:
-        raise NadirError("La zone dépasse 60° depuis le nadir")
+        raise NadirError("La zone dépasse 75° depuis le nadir")
     buf = io.BytesIO()
     a.save(buf, "PNG")
     return buf.getvalue()
@@ -253,11 +263,14 @@ def mask_theta_max(m: np.ndarray) -> float:
 
 
 def load_mask(path: Path | None) -> np.ndarray | None:
-    """Float mask (576 x 576, 0..1) or None when missing or empty (nothing to cover)."""
+    """Float mask (672 x 672, 0..1) or None when missing or empty (nothing to cover)."""
     if path is None or not Path(path).is_file():
         return None
-    m = np.asarray(Image.open(path).convert("L"), np.float32) / 255
-    if m.shape != (MASK_PX, MASK_PX) or not (m > 0.5).any():
+    im = Image.open(path).convert("L")
+    if im.size not in ((MASK_PX, MASK_PX), (MASK_PX_72, MASK_PX_72)):
+        return None
+    m = np.asarray(_to_frame(im), np.float32) / 255
+    if not (m > 0.5).any():
         return None
     return m
 
@@ -320,7 +333,7 @@ def _band_map(W: int, H: int, Hb: int, N: int):
     r = (Hb - np.arange(Hb, dtype=np.float32)[:, None] - 0.5)  # rows from the bottom = degrees * pixels per degree
     a = np.radians((np.arange(W, dtype=np.float32)[None, :] + 0.5) / W * 360)
     sx, sy = (c + r * np.sin(a)).ravel(), (c - r * np.cos(a)).ravel()
-    x0, y0 = np.floor(sx).astype(np.int64), np.floor(sy).astype(np.int64)
+    x0, y0 = np.floor(sx).astype(np.int32), np.floor(sy).astype(np.int32)  # int32: half the cached memory
     fx, fy = (sx - x0).astype(np.float32)[:, None], (sy - y0).astype(np.float32)[:, None]
     i = lambda x, y: np.clip(y, 0, N - 1) * N + np.clip(x, 0, N - 1)
     idx = (i(x0, y0), i(x0 + 1, y0), i(x0, y0 + 1), i(x0 + 1, y0 + 1))
@@ -377,7 +390,7 @@ def _fill_known(img, known):
 
 
 def _mask_on_view(geo: Geo, mask: np.ndarray) -> np.ndarray:
-    """The drawn mask (+-72 deg, 4 px/deg) resampled on the azimuthal view of `geo`."""
+    """The drawn mask (+-84 deg, 4 px/deg) resampled on the azimuthal view of `geo`."""
     v, u = np.mgrid[0 : geo.N, 0 : geo.N].astype(np.float32)
     k = MASK_PX / (2 * MASK_VIEW)
     mc = (MASK_PX - 1) / 2
@@ -415,7 +428,8 @@ def _logo_layer(geo: Geo, logo: Path, R: float, rotation: float = 0):
     if rotation % 360:  # premultiplied: no dark fringe at the transparent edges
         L = L.convert("RGBa").rotate(-rotation, Image.BICUBIC, expand=True).convert("RGBA")
     canvas = Image.new("RGBA", (geo.N, geo.N), (0, 0, 0, 0))
-    canvas.alpha_composite(L, (int(geo.c - L.width / 2), int(geo.c - L.height / 2)))
+    x, y = int(geo.c - L.width / 2), int(geo.c - L.height / 2)  # negative: a large logo wider than the preview view
+    canvas.alpha_composite(L, (max(x, 0), max(y, 0)), (max(-x, 0), max(-y, 0)))
     a = np.asarray(canvas, np.float32) / 255
     return np.dstack([a[..., :3] * 255 * a[..., 3:], a[..., 3:]]).astype(np.float32)
 
@@ -730,7 +744,7 @@ def sample_image() -> bytes:
 def preview(src: Path | bytes | None, mode: str, size: float, logo: Path | None = None, px: int = 360,
             shape: str = "disc", mask_file: Path | None = None, rotation: float = 0) -> bytes:
     """JPEG of the view looking down (nadir at the centre), with the blur or logo, from a reduced decoding.
-    shape "mask": fixed view of +-72 degrees (the frame of the drawing), covered by the drawn zone if any."""
+    shape "mask": fixed view of +-84 degrees (the frame of the drawing), covered by the drawn zone if any."""
     drawing = shape == "mask" and mode == "blur"
     mask = load_mask(mask_file) if drawing else None
     if mode != "none":

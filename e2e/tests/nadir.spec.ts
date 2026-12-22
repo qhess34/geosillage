@@ -4,8 +4,8 @@ import { expect, newProject, openProject, test } from './helpers'
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64')
 
 test('nadir : floutage, logo, rotation et aperçu', async ({ page, request }) => {
-  const pid = await newProject(request, 'Réglages du nadir')
-  await openProject(page, 'Réglages du nadir')
+  const pid = await newProject(request, 'Logo du nadir') // not « Réglages… »: openProject matches a substring
+  await openProject(page, 'Logo du nadir')
   await page.getByRole('button', { name: /Réglages/ }).click()
   const sec = page.locator('.nadir-settings')
   await expect(sec).toContainText('pôle bas')
@@ -68,7 +68,7 @@ test('nadir : zone dessinée (pinceau, gomme, polygone), aperçu et enregistreme
   await sec.getByLabel('Zone dessinée').check()
   const cv = sec.getByTestId('nadir-canvas')
   await expect(cv).toBeVisible()
-  await expect(sec).toContainText('60°')
+  await expect(sec).toContainText('75°')
   await cv.scrollIntoViewIfNeeded() // below the fold of the window: the mouse would miss it
   let box = (await cv.boundingBox())!
   const at = (fx: number, fy: number) => ({ x: box.x + box.width * fx, y: box.y + box.height * fy })

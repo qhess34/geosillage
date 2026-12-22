@@ -509,17 +509,18 @@ nouveau projet le copie. API : `GET /api/nadir` (`available` = jpegtran, `profil
 réduit (`draft` 1/4), calque composé directement en vue azimutale.
 
 Export (`exporter._nadir_config`) : **mode `copy` seulement**, photos `is_360`, projet sortie, jpegtran présent. La
-copie (`copy_one`, pool de `NADIR_WORKERS` ≤ 4 rendus simultanés, ~0,5 Go au plus en 8K) écrit le rendu à la place
+copie (`copy_one`, pool de `NADIR_WORKERS` ≤ 4 rendus simultanés ; 2 au-delà de 45° ou avec une zone dessinée : en
+5760 × 2880, ~0,5 Go par rendu à 45°, ~1 Go et ~3,5 s à 75°) écrit le rendu à la place
 de la copie brute, **avant ExifTool** : jpegtran garde les segments APP, et les balises écrites ensuite sont relues
 par la vérification habituelle sur le fichier final. Échec du rendu → copie brute, raison dans
 `report.nadir_failed` (pas un échec de l'export) ; `report.nadir` / `nadir_applied`.
 
-**Zone dessinée** (`nadir_shape = mask`, blur seulement) : PNG 'L' 576 × 576 de la vue azimutale (±72°, 4 px/°),
-fixe dans le repère caméra. `png_mask` binarise (canal alpha sinon luminance), refuse vide ou au-delà de 60°
+**Zone dessinée** (`nadir_shape = mask`, blur seulement) : PNG 'L' 672 × 672 de la vue azimutale (±84°, 4 px/° ; un ancien masque 576 px ±72° est centré, pixel pour pixel, à la lecture),
+fixe dans le repère caméra. `png_mask` binarise (canal alpha sinon luminance), refuse vide ou au-delà de 75°
 (`MASK_LIMIT`). Rendu `_mask_blur_layer` : remplissage par diffusion
 (`_fill_known`, push-pull) depuis les pixels hors masque (trous de gomme exclus : seul le contour extérieur de la zone fournit les couleurs ; un trou laisse revoir la photo, fondu des deux côtés), flou fort, alpha = fondu gaussien (~`FEATHER`). Bande de
 `render` = `mask_band_deg` = point le plus haut du masque + fondu + 2°, arrondie au MCU ; masque vide ou absent =
-photo inchangée, et `_nadir_config` renvoie None. Aperçu en `shape=mask` : vue fixe ±72° (cadre du dessin, `MaskCanvas`).
+photo inchangée, et `_nadir_config` renvoie None. Aperçu en `shape=mask` : vue fixe ±84° (cadre du dessin, `MaskCanvas`).
 
 ## Détection des sauts GPS
 

@@ -66,7 +66,7 @@ export const fr = {
   'settings.nadir.none': 'Aucun',
   'settings.nadir.disc': 'Disque',
   'settings.nadir.drawn': 'Zone dessinée',
-  'settings.nadir.drawHelp': "Dessinez la zone à flouter sur l'aperçu, au plus à 60° du nadir (cercle pointillé). Le masque est le même sur toutes les photos du projet.",
+  'settings.nadir.drawHelp': "Dessinez la zone à flouter sur l'aperçu, au plus à 75° du nadir (cercle pointillé). Le masque est le même sur toutes les photos du projet.",
   'settings.nadir.brush': 'Pinceau',
   'settings.nadir.eraser': 'Gomme',
   'settings.nadir.polygon': 'Polygone',

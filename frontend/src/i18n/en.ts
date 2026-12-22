@@ -91,7 +91,7 @@ export const en: Record<Key, string> = {
   'settings.nadir.pnx': 'Not applicable in a Panoramax project: the pictures stay on the instance.',
   'settings.nadir.disc': 'Disc',
   'settings.nadir.drawn': 'Drawn zone',
-  'settings.nadir.drawHelp': 'Draw the area to blur on the preview, at most 60° from the nadir (dotted circle). The mask is the same on every picture of the project.',
+  'settings.nadir.drawHelp': 'Draw the area to blur on the preview, at most 75° from the nadir (dotted circle). The mask is the same on every picture of the project.',
   'settings.nadir.brush': 'Brush',
   'settings.nadir.eraser': 'Eraser',
   'settings.nadir.polygon': 'Polygon',

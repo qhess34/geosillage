@@ -175,7 +175,7 @@ anglais ; par défaut celle du navigateur ; s'applique aussi aux messages du ser
 
 **Nadir : floutage ou logo** (⚙ Réglages, photos 360°) : *Aucun*, *Floutage* (couleurs du sol autour étirées vers le
 centre puis floutées) ou *Logo* (une image PNG propre au projet, transparence conservée), avec la *Taille* (rayon en
-degrés) et, pour le logo, la *Rotation* (0 à 359°, sens horaire vu de dessus). La zone couverte est centrée sur le
+degrés, de 5 à 75) et, pour le logo, la *Rotation* (0 à 359°, sens horaire vu de dessus). La zone couverte est centrée sur le
 **pôle bas de l'image**, sous la caméra (perche, casque), sans tenir compte du tangage. L'**aperçu** montre la vue vers
 le bas sur la photo affichée (sinon la première, ou une image d'exemple). *Enregistrer* vaut pour ce projet (le choix
 du logo et le dessin sont enregistrés aussitôt) ; `Ctrl+Z` annule. Appliqué **seulement à l'export en mode Copier**
@@ -191,7 +191,7 @@ profil **Par défaut**, qui ne peut être ni renommé ni supprimé (il reprend v
 
 Pour le floutage, **Zone dessinée** remplace le disque : sur l'aperçu, *Pinceau* (taille réglable), *Gomme* et
 *Polygone* (clic sur les sommets, double-clic pour fermer) ; *Effacer* vide la zone, *Revenir au disque* rétablit le
-disque. Le dessin est limité à **60° du nadir** (cercle pointillé), il est fixe dans le repère de la caméra (même
+disque. Le dessin est limité à **75° du nadir** (cercle pointillé), il est fixe dans le repère de la caméra (même
 endroit sur toutes les photos), enregistré avec le projet et avec les profils. La zone
 est remplie depuis les couleurs de son bord, floutée, avec un fondu de quelques degrés ; seule la bande du bas, jusqu'au
 point le plus haut de la zone, est réencodée. Une zone vide ne change rien. La zone dessinée est montrée en couleur (contour et voile léger) ; *Voir le résultat* la

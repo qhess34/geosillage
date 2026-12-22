@@ -222,8 +222,8 @@ function OverlayUrl({ overlay, onSave }: { overlay: OverlaySettings; onSave: (o:
 }
 
 const NADIR_MODES: NadirMode[] = ['none', 'blur', 'logo']
-const MV = 576 // drawing frame: +-72° from the nadir at 4 px/°, the same as the server's mask
-const LIMIT_PX = 60 * 4
+const MV = 672 // drawing frame: +-84° from the nadir at 4 px/°, the same as the server's mask
+const LIMIT_PX = 75 * 4
 
 type Tool = 'brush' | 'eraser' | 'polygon'
 
@@ -279,7 +279,7 @@ function MaskCanvas({ pid, onChange, children }: { pid: string; onChange: (blob:
       const c = document.createElement('canvas')
       c.width = c.height = MV
       const cg = c.getContext('2d')!
-      cg.drawImage(im, 0, 0, MV, MV)
+      cg.drawImage(im, (MV - im.width) / 2, (MV - im.height) / 2) // a former 576 px mask (±72°) is centred
       const px = cg.getImageData(0, 0, MV, MV)
       for (let i = 0; i < px.data.length; i += 4) {
         px.data[i + 3] = px.data[i] > 127 ? 255 : 0
@@ -301,7 +301,7 @@ function MaskCanvas({ pid, onChange, children }: { pid: string; onChange: (blob:
     g.save()
     g.beginPath()
     g.arc(MV / 2, MV / 2, LIMIT_PX, 0, 2 * Math.PI)
-    g.clip() // never beyond 60°
+    g.clip() // never beyond 75°
     g.globalCompositeOperation = tool === 'eraser' ? 'destination-out' : 'source-over'
     g.fillStyle = g.strokeStyle = '#fff'
     g.lineCap = g.lineJoin = 'round'
@@ -490,7 +490,7 @@ function NadirSettings({ p, photoId, onSaved, onError }: { p: Project; photoId: 
         {d.nadir_mode !== 'none' && !(d.nadir_mode === 'blur' && d.nadir_shape === 'mask') && (
           <label className="row">
             {t('settings.nadir.size')}{' '}
-            <input type="range" min={5} max={45} step={1} value={d.nadir_size} onChange={(e) => setD({ ...d, nadir_size: Number(e.target.value) })} aria-label={t('settings.nadir.size')} />{' '}
+            <input type="range" min={5} max={75} step={1} value={d.nadir_size} onChange={(e) => setD({ ...d, nadir_size: Number(e.target.value) })} aria-label={t('settings.nadir.size')} />{' '}
             {d.nadir_size}°
           </label>
         )}
