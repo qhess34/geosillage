@@ -181,6 +181,8 @@ le bas sur la photo affichée (sinon la première, ou une image d'exemple). *Enr
 du logo et le dessin sont enregistrés aussitôt) ; `Ctrl+Z` annule. Appliqué **seulement à l'export en mode Copier**
 (§ 8). Grisé dans un projet Panoramax, pour des photos plates, ou si `jpegtran` (paquet `libjpeg-turbo-progs`) est absent.
 
+Le nadir fonctionne sur les photos 360° réelles de la GoPro MAX (fichiers JPEG avec aperçu intégré, dits MPO) : métadonnées (EXIF, XMP, GoPro) et aperçu intégré sont conservés à l'identique ; seule la bande du bas est réécrite, le reste de la photo n'est jamais recompressé. Une photo qui ne peut pas être traitée est copiée sans nadir et signalée dans l'historique des exports.
+
 **Profils de nadir** (un par matériel : casque, perche…) : un profil réunit mode, forme, taille, rotation, logo et zone,
 pour toutes les sorties. *Profil* en choisit un : ses réglages sont copiés dans le projet et restent modifiables.
 *Enregistrer comme nouveau profil* (avec un nom) ou *Écraser le profil* (confirmation) partent des réglages affichés ;
