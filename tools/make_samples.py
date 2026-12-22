@@ -94,6 +94,7 @@ def main():
     ap.add_argument("--flat", action="store_true", help="flat 4:3 smartphone pictures instead of 360° ones")
     ap.add_argument("--clock-shift", type=int, default=0, help="seconds the camera clock (DateTimeOriginal) is ahead of GPS time")
     ap.add_argument("--stuck-gps-time", action="store_true", help="GPSTimeStamp stays frozen on the pictures 40-60")
+    ap.add_argument("--mpo", action="store_true", help="360° pictures as MPO like the GoPro MAX (APP2 MPF + preview JPEG)")
     ap.add_argument("--compass", action="store_true", help="with --flat: write GPSImgDirection")
     a = ap.parse_args()
     rng = random.Random(a.seed)
@@ -174,6 +175,9 @@ def main():
         path = out / folder / name
         if a.flat:
             img.save(path, "JPEG", quality=80, exif=exif_bytes)
+        elif a.mpo:
+            pv = img.resize((max(16, w // 8), max(8, h // 8)))
+            img.save(path, "MPO", save_all=True, append_images=[pv], quality=80, exif=exif_bytes, xmp=XMP.format(w=w, h=h).encode())
         else:
             img.save(path, "JPEG", quality=80, exif=exif_bytes, xmp=XMP.format(w=w, h=h).encode())
         truth.append([f"{folder}/{name}", round(t, 3), true_lat, true_lon, None if no_fix else rec_lat, None if no_fix else rec_lon, round(delay, 2), int(jump)])
