@@ -3,7 +3,9 @@
 The nadir is the bottom pole of the image (straight under the camera, where the pole or helmet is), not the true
 nadir corrected for pitch. Only a bottom band, aligned on JPEG MCU rows, is decoded, edited and re-encoded with the
 source's quantization tables and subsampling; `jpegtran -drop` puts it back: every MCU above the band keeps its DCT
-coefficients and every APP segment (EXIF, XMP, GPMF, MPF) is copied as is. Nothing here writes outside a temporary
+coefficients and every APP segment (EXIF, XMP, GPMF, MPF) is copied as is. GoPro files are MPO (a preview JPEG
+after the main one, APP2 MPF index): jpegtran drops what follows the first EOI, so the original trailing bytes are put
+back and the MPF index is fixed (size of image 1, offsets of the others). Nothing here writes outside a temporary
 folder: `render` returns the new file's bytes.
 """
 
@@ -345,6 +347,66 @@ def app_segments(b: bytes) -> list[bytes]:
     return out
 
 
+def _mpf(b: bytes):
+    """MP index of a JPEG/MPO: (segment start, MP header position, endian, entries position, count) or None."""
+    i = 2
+    while i + 4 <= len(b) and b[i] == 0xFF and b[i + 1] != 0xDA:
+        n = struct.unpack(">H", b[i + 2 : i + 4])[0]
+        if b[i + 1] == 0xE2 and b[i + 4 : i + 8] == b"MPF\0":
+            h = i + 8
+            e = {b"II*\0": "<", b"MM\0*": ">"}.get(b[h : h + 4])
+            if e is None:
+                raise NadirError("Index MPF illisible : nadir non appliqué")
+            ifd = h + struct.unpack(e + "I", b[h + 4 : h + 8])[0]
+            for k in range(struct.unpack(e + "H", b[ifd : ifd + 2])[0]):
+                tag, _, cnt, val = struct.unpack(e + "HHII", b[ifd + 2 + 12 * k : ifd + 14 + 12 * k])
+                if tag == 0xB002:
+                    if not cnt or cnt % 16 or h + val + cnt > i + 2 + n:
+                        raise NadirError("Index MPF illisible : nadir non appliqué")
+                    return i, h, e, h + val, cnt // 16
+            raise NadirError("Index MPF illisible : nadir non appliqué")
+        i += 2 + n
+    return None
+
+
+def _mpf_entries(b: bytes, mp) -> list[list[int]]:
+    _, _, e, pos, cnt = mp
+    return [list(struct.unpack(e + "III", b[pos + 16 * k : pos + 16 * k + 12])) for k in range(cnt)]
+
+
+def _mpf_tail(b: bytes) -> tuple[bytes, int]:
+    """Bytes after the first image of an MPO (the other images, unchanged) and the first image's length."""
+    mp = _mpf(b)
+    if mp is None:
+        return b"", len(b)
+    ents = _mpf_entries(b, mp)
+    size0 = ents[0][1]
+    ok = ents[0][2] == 0 and 4 <= size0 <= len(b) and b[size0 - 2 : size0] == b"\xff\xd9"
+    for _, size, off in ents[1:]:
+        a = mp[1] + off
+        ok = ok and size0 <= a and a + size <= len(b) and b[a : a + 2] == b"\xff\xd8"
+    if not ok:
+        raise NadirError("Index MPF incohérent : nadir non appliqué")
+    return b[size0:], size0
+
+
+def _mpf_reattach(out: bytes, src: bytes, tail: bytes, size0: int) -> bytes:
+    """jpegtran output (first image only) + the original other images; MPF: new size of image 1, offsets shifted."""
+    mp = _mpf(out)
+    if mp is None:
+        raise NadirError("jpegtran a modifié les métadonnées : nadir non appliqué")
+    shift = (len(out) - size0) - (mp[1] - _mpf(src)[1])  # offsets are relative to the MP header
+    b = bytearray(out)
+    e, pos = mp[2], mp[3]
+    for k, (attr, size, off) in enumerate(_mpf_entries(out, mp)):
+        if k == 0:
+            size = len(out)
+        elif off:
+            off += shift
+        b[pos + 16 * k : pos + 16 * k + 12] = struct.pack(e + "III", attr, size, off)
+    return bytes(b) + tail
+
+
 def _run(cmd: list[str]) -> bytes:
     r = subprocess.run(cmd, capture_output=True)
     if r.returncode != 0:
@@ -367,11 +429,13 @@ def render(src: Path, mode: str, size: float, logo: Path | None = None, mask_fil
     if not available():
         raise NadirError("jpegtran introuvable (paquet libjpeg-turbo-progs) : nadir indisponible")
     with Image.open(src) as im:
-        if im.format != "JPEG":
+        if not isinstance(im, JpegImagePlugin.JpegImageFile):  # JPEG, or MPO (GoPro: main picture + preview)
             raise NadirError("Pas une image JPEG")
         W, H = im.size
         qt = im.quantization
         sub = JpegImagePlugin.get_sampling(im)
+    orig = Path(src).read_bytes()
+    tail, size0 = _mpf_tail(orig)  # MPO: the preview after the main picture, put back unchanged
     mcu = 16 if sub == 2 else 8  # 4:2:0 -> 16 rows per MCU
     if H % mcu:
         raise NadirError(f"Hauteur de l'image ({H} px) non multiple de {mcu} : nadir impossible sans recompression")
@@ -386,9 +450,9 @@ def render(src: Path, mode: str, size: float, logo: Path | None = None, mask_fil
         bp = Path(d) / "band.jpg"
         Image.fromarray(new).save(bp, "JPEG", qtables=qt, subsampling=sub)  # same tables, same subsampling
         out = _run([jpegtran(), "-copy", "all", "-drop", f"+0+{geo.Y0}", str(bp), str(src)])
-    if app_segments(out) != app_segments(Path(src).read_bytes()):  # never lose a tag
+    if app_segments(out) != app_segments(orig):  # never lose a tag
         raise NadirError("jpegtran a modifié les métadonnées : nadir non appliqué")
-    return out
+    return _mpf_reattach(out, orig, tail, size0) if _mpf(orig) else out
 
 
 # ------------------------------------------------------------------ preview

@@ -482,6 +482,12 @@ grand côté = diamètre), retour vers la bande (échantillonnage bilinéaire mi
 float32), réencodage avec les **tables de quantification et le sous-échantillonnage de la source**, puis
 `jpegtran -copy all -drop +0+Y0` : coefficients DCT au-dessus de la bande et segments APP identiques (vérifié :
 sinon `NadirError`). `render` renvoie des octets, n'écrit qu'en dossier temporaire ; ~0,8 s pour 5376 × 2688.
+**MPO** (GoPro MAX et MAX 2 : APP2 MPF + aperçu JPEG après l'EOI de l'image principale ; Pillow les ouvre au format
+`MPO`, sous-classe de `JpegImageFile`, accepté) : jpegtran ne garde que la 1re image et jette la suite, mais recopie
+l'APP2 MPF. `_mpf_tail` lit l'index (en-tête TIFF II/MM, tag `0xB002`, entrées de 16 octets) et vérifie sa cohérence
+(sinon `NadirError`, copie brute) ; `_mpf_reattach` remet les octets d'origine après la 1re image (aperçu identique
+octet pour octet) et corrige l'index : taille de l'image 1, offsets des suivantes (relatifs à l'en-tête MP) décalés.
+Échantillons : `make_samples.py --mpo` (fixture `mpo_samples`).
 
 Réglages : `nadir_mode` / `nadir_size` dans `DEFAULT_SETTINGS` (par projet, refusés pour un projet Panoramax ou de
 photos plates) ; défauts globaux dans `<DATA_DIR>/defaults.json` (`PUT /api/nadir/defaults`), copiés à la création
@@ -610,6 +616,8 @@ marques orange en haut de la `Timeline` (`warnings`) et section du *Bilan* (`Qua
 
 ## Pièges connus
 
+- **Photos GoPro = MPO** : `Image.open(...).format` vaut `MPO`, pas `JPEG` (tester `isinstance(im, JpegImageFile)`) ; tout
+  outil qui réécrit l'image (jpegtran) perd l'aperçu après l'EOI : § « Nadir ».
 - ExifTool doit être installé (`libimage-exiftool-perl`) ; chemin modifiable via `PSS_EXIFTOOL`.
 - Fichier JPEG tronqué : ExifTool lit souvent l'en-tête sans erreur ; c'est la génération de la miniature qui le
   détecte.
