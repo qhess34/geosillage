@@ -64,7 +64,12 @@ EN: dict[str, str] = {
     "Hauteur de l'image ({h} px) non multiple de {m} : nadir impossible sans recompression":
         "Picture height ({h} px) not a multiple of {m}: no nadir without recompression",
     "jpegtran a échoué : {e}": "jpegtran failed: {e}",
-    "jpegtran a modifié les métadonnées : nadir non appliqué": "jpegtran changed the metadata: nadir not applied",
+    "Métadonnées modifiées ({seg}) : nadir non appliqué": "Metadata changed ({seg}): nadir not applied",
+    "JPEG illisible : nadir non appliqué": "Unreadable JPEG: nadir not applied",
+    "Image modifiée hors de la bande du nadir : nadir non appliqué": "Picture changed outside the nadir band: nadir not applied",
+    "jpegtran a changé les tables de quantification : nadir non appliqué": "jpegtran changed the quantization tables: nadir not applied",
+    "jpegtran a changé la structure de l'image (dimensions ou sous-échantillonnage) : nadir non appliqué":
+        "jpegtran changed the picture structure (size or subsampling): nadir not applied",
     "{n} : au moins {v}": "{n}: at least {v}",
     "{n} : plus de {v}": "{n}: more than {v}",
     "{n} : au plus {v}": "{n}: at most {v}",
