@@ -17,6 +17,8 @@ PHOTO_COLS = ["sequence_id", "rank", "heading_manual", "lat", "lon", "pos_method
 SEQ_COLS = ["id", "name", "heading_offset", "created_at", "modified_at"]
 # project-wide choices journaled with the edits (meta keys; absent = default)
 META_KEYS = ["heading_source", "ignored_issues"]
+# the nadir part of meta "settings", journaled apart so that undo leaves the other settings alone
+NADIR_KEY = "nadir_settings"
 # meta keys that change what is exported (the others, e.g. ignored alerts, do not mark sequences « à réexporter »)
 EXPORT_META = {"heading_source"}
 
@@ -36,7 +38,8 @@ def _photos(conn) -> dict[int, tuple]:
 
 
 def _meta(conn) -> dict:
-    return {k: db.get_meta(conn, k) for k in META_KEYS}
+    settings = db.get_meta(conn, "settings", {}) or {}
+    return {**{k: db.get_meta(conn, k) for k in META_KEYS}, NADIR_KEY: {k: v for k, v in settings.items() if k.startswith("nadir_")}}
 
 
 def _sequences(conn) -> list[list]:
@@ -59,7 +62,8 @@ def undoable(conn, label: str):
             "seq_after": after_s,
         }
         if before_m != after_m:
-            data.update(meta_before=before_m, meta_after=after_m)
+            keys = [k for k in after_m if before_m[k] != after_m[k]]  # only what this operation changed
+            data.update(meta_before={k: before_m[k] for k in keys}, meta_after={k: after_m[k] for k in keys})
             if _export_meta_changed(before_m, after_m):
                 touch_all(conn)  # e.g. the heading source: every heading may change
         touch(conn, affected_sequences(data))
@@ -106,7 +110,10 @@ def _apply(conn, data: dict, side: str) -> None:
     meta = data.get(f"meta_{side}")
     if meta is not None:
         for key, v in meta.items():
-            if v is None:
+            if key == NADIR_KEY:
+                other = {k: x for k, x in (db.get_meta(conn, "settings", {}) or {}).items() if not k.startswith("nadir_")}
+                db.set_meta(conn, "settings", {**other, **v})
+            elif v is None:
                 conn.execute("DELETE FROM meta WHERE key=?", (key,))
             else:
                 db.set_meta(conn, key, v)

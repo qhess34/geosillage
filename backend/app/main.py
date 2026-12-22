@@ -1,7 +1,6 @@
 """FastAPI application: REST API + built frontend, served on 127.0.0.1 only."""
 
 import os
-import shutil
 import sqlite3
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -81,13 +80,20 @@ class SettingsIn(BaseModel):
     nadir_mode: str | None = Field(default=None, pattern="^(none|blur|logo)$")  # applied by an export in copy mode
     nadir_size: float | None = Field(default=None, ge=nadir.SIZE_MIN, le=nadir.SIZE_MAX)
     nadir_shape: str | None = Field(default=None, pattern="^(disc|mask)$")  # blur: disc or drawn zone
+    nadir_logo_rotation: int | None = Field(default=None, ge=0, le=359)
 
 
-class NadirDefaultsIn(BaseModel):
+class NadirProfileIn(BaseModel):
+    project_id: str  # its logo and drawn zone go into the profile
+    name: str | None = None  # new profile
     nadir_mode: str = Field(pattern="^(none|blur|logo)$")
     nadir_size: float = Field(ge=nadir.SIZE_MIN, le=nadir.SIZE_MAX)
     nadir_shape: str = Field(default="disc", pattern="^(disc|mask)$")
-    mask_from: str | None = None  # project whose drawn zone becomes the default of new projects
+    nadir_logo_rotation: int = Field(default=0, ge=0, le=359)
+
+
+class NameIn(BaseModel):
+    name: str
 
 
 # Names of the settings and wording of their limits in error messages (shown to the user)
@@ -105,6 +111,7 @@ SETTING_LABELS = {
     "nadir_mode": "nadir",
     "nadir_size": "taille du nadir (°)",
     "nadir_shape": "forme du nadir",
+    "nadir_logo_rotation": "rotation du logo (°)",
 }
 _LIMITS = {"greater_than_equal": ("ge", "au moins"), "greater_than": ("gt", "plus de"), "less_than_equal": ("le", "au plus"), "less_than": ("lt", "moins de")}
 
@@ -135,8 +142,7 @@ def projects_list():
 
 @app.post("/api/projects", status_code=201)
 def projects_create(body: ProjectIn):
-    pid = db.create_project(body.name.strip(), meta={"settings": nadir.get_defaults()})  # global defaults
-    nadir.copy_default_mask(pid)
+    pid = db.create_project(body.name.strip(), meta={"settings": nadir.profile_settings(nadir.DEFAULT_PROFILE)})
     return {"id": pid}
 
 
@@ -178,12 +184,20 @@ def project_update(pid: str, body: dict):
                 raise HTTPException(422, "Réglage invalide : " + " ; ".join(i18n.tr(_setting_error(x)) for x in e.errors()))
             if s.get("nadir_mode", "none") != "none" and _nadir_refusal(conn):
                 raise HTTPException(400, _nadir_refusal(conn))
+            nad = {k: v for k, v in s.items() if k in nadir.DEFAULTS}
+            if nad:
+                _set_settings(conn, "Réglages du nadir", nad)
             db.set_meta(conn, "settings", {**(db.get_meta(conn, "settings", {}) or {}), **s})
             if set(s) - set(nadir.DEFAULTS):  # nadir only: nothing to recompute
                 analysis.run(conn)
                 headings.recompute(conn)
                 undo.touch_all(conn)  # headings may have changed everywhere
     return project_get(pid)
+
+
+def _set_settings(conn, label: str, values: dict) -> None:
+    with undo.undoable(conn, label):
+        db.set_meta(conn, "settings", {**(db.get_meta(conn, "settings", {}) or {}), **values})
 
 
 def _nadir_refusal(conn) -> str | None:
@@ -194,86 +208,122 @@ def _nadir_refusal(conn) -> str | None:
     return None
 
 
+def _nadir(fn):
+    try:
+        return fn()
+    except nadir.NadirError as e:
+        raise HTTPException(404 if str(e) == "Profil introuvable" else 400, str(e))
+
+
+def _nadir_asset(pid: str, kind: str):
+    with db.open_project(pid) as conn:
+        return nadir.asset(db.get_settings(conn), kind, pid)
+
+
 @app.get("/api/nadir")
-def nadir_get():
-    return {"available": nadir.available(), "logo": nadir.logo_path().is_file(), "defaults": nadir.get_defaults()}
+def nadir_get(project: str | None = None):
+    return {"available": nadir.available(), "profiles": nadir.list_profiles(),
+            "logo": bool(project and _nadir_asset(project, "logo"))}
 
 
-@app.put("/api/nadir/defaults")
-def nadir_defaults(body: NadirDefaultsIn):
-    d = body.model_dump()
-    src = d.pop("mask_from")
-    if src and body.nadir_shape == "mask":
-        p = nadir.mask_path(src)
-        if p.is_file():
-            nadir.default_mask_path().parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(p, nadir.default_mask_path())
-    return nadir.set_defaults(d)
+@app.post("/api/nadir/profiles", status_code=201)
+def nadir_profile_create(body: NadirProfileIn):
+    return _nadir(lambda: nadir.save_profile(None, body.name, body.model_dump(), _nadir_asset(body.project_id, "logo"),
+                                             _nadir_asset(body.project_id, "mask")))
+
+
+@app.put("/api/nadir/profiles/{prid}")
+def nadir_profile_overwrite(prid: str, body: NadirProfileIn):
+    return _nadir(lambda: nadir.save_profile(prid, None, body.model_dump(), _nadir_asset(body.project_id, "logo"),
+                                             _nadir_asset(body.project_id, "mask")))
+
+
+@app.patch("/api/nadir/profiles/{prid}")
+def nadir_profile_rename(prid: str, body: NameIn):
+    return _nadir(lambda: nadir.rename_profile(prid, body.name))
+
+
+@app.delete("/api/nadir/profiles/{prid}", status_code=204)
+def nadir_profile_delete(prid: str):
+    _nadir(lambda: nadir.delete_profile(prid))
+
+
+@app.post("/api/projects/{pid}/nadir/profile/{prid}")
+def nadir_profile_apply(pid: str, prid: str):
+    with db.open_project(pid) as conn:
+        values = _nadir(lambda: nadir.profile_settings(prid))
+        if values["nadir_mode"] != "none" and _nadir_refusal(conn):
+            raise HTTPException(400, _nadir_refusal(conn))
+        _set_settings(conn, "Profil de nadir appliqué", values)
+    return project_get(pid)
+
+
+def _asset_file(pid: str, kind: str, missing: str) -> FileResponse:
+    p = _nadir_asset(pid, kind)
+    if not p:
+        raise HTTPException(404, missing)
+    return FileResponse(p, media_type="image/png", headers={"Cache-Control": "no-cache"})
+
+
+async def _asset_put(pid: str, kind: str, request: Request):
+    with db.open_project(pid):
+        pass
+    data = await request.body()
+    h = _nadir(lambda: nadir.put_asset((nadir.png_logo if kind == "logo" else nadir.png_mask)(data)))
+    with db.open_project(pid) as conn:
+        _set_settings(conn, "Réglages du nadir", {nadir.ASSET_KEYS[kind]: h})
+
+
+def _asset_delete(pid: str, kind: str):
+    with db.open_project(pid) as conn:
+        _set_settings(conn, "Réglages du nadir", {nadir.ASSET_KEYS[kind]: ""})
 
 
 @app.get("/api/projects/{pid}/nadir/mask")
 def nadir_mask_get(pid: str):
-    with db.open_project(pid):
-        pass
-    if not nadir.mask_path(pid).is_file():
-        raise HTTPException(404, "Aucune zone dessinée")
-    return FileResponse(nadir.mask_path(pid), media_type="image/png", headers={"Cache-Control": "no-cache"})
+    return _asset_file(pid, "mask", "Aucune zone dessinée")
 
 
 @app.put("/api/projects/{pid}/nadir/mask", status_code=204)
 async def nadir_mask_put(pid: str, request: Request):
-    with db.open_project(pid):
-        pass
-    try:
-        nadir.save_mask(await request.body(), nadir.mask_path(pid))
-    except nadir.NadirError as e:
-        raise HTTPException(400, str(e))
+    await _asset_put(pid, "mask", request)
 
 
 @app.delete("/api/projects/{pid}/nadir/mask", status_code=204)
 def nadir_mask_delete(pid: str):
-    with db.open_project(pid):
-        pass
-    nadir.mask_path(pid).unlink(missing_ok=True)
+    _asset_delete(pid, "mask")
 
 
-@app.get("/api/nadir/logo")
-def nadir_logo():
-    if not nadir.logo_path().is_file():
-        raise HTTPException(404, "Aucun logo")
-    return FileResponse(nadir.logo_path(), media_type="image/png", headers={"Cache-Control": "no-cache"})
+@app.get("/api/projects/{pid}/nadir/logo")
+def nadir_logo(pid: str):
+    return _asset_file(pid, "logo", "Aucun logo")
 
 
-@app.put("/api/nadir/logo", status_code=204)
-async def nadir_logo_put(request: Request):
-    try:
-        nadir.save_logo(await request.body())
-    except nadir.NadirError as e:
-        raise HTTPException(400, str(e))
+@app.put("/api/projects/{pid}/nadir/logo", status_code=204)
+async def nadir_logo_put(pid: str, request: Request):
+    await _asset_put(pid, "logo", request)
 
 
-@app.delete("/api/nadir/logo", status_code=204)
-def nadir_logo_delete():
-    nadir.logo_path().unlink(missing_ok=True)
+@app.delete("/api/projects/{pid}/nadir/logo", status_code=204)
+def nadir_logo_delete(pid: str):
+    _asset_delete(pid, "logo")
 
 
-def _nadir_preview(src, mode: str, size: float, shape: str = "disc", mask_file=None) -> Response:
-    if mode not in nadir.MODES or shape not in nadir.SHAPES or not nadir.SIZE_MIN <= size <= nadir.SIZE_MAX:
+def _nadir_preview(src, mode: str, size: float, rotation: int, shape: str = "disc", logo=None, mask_file=None) -> Response:
+    if mode not in nadir.MODES or shape not in nadir.SHAPES or not nadir.SIZE_MIN <= size <= nadir.SIZE_MAX or not 0 <= rotation <= 359:
         raise HTTPException(400, "Réglage du nadir invalide")
-    try:
-        data = nadir.preview(src, mode, size, nadir.logo_path(), shape=shape, mask_file=mask_file)
-    except nadir.NadirError as e:
-        raise HTTPException(400, str(e))
+    data = _nadir(lambda: nadir.preview(src, mode, size, logo, shape=shape, mask_file=mask_file, rotation=rotation))
     return Response(data, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/nadir/preview")
 def nadir_preview_sample(mode: str = "blur", size: float = 25.0):
-    return _nadir_preview(None, mode, size)
+    return _nadir_preview(None, mode, size, 0)
 
 
 @app.get("/api/projects/{pid}/nadir/preview")
-def nadir_preview(pid: str, mode: str = "blur", size: float = 25.0, photo: int | None = None, shape: str = "disc"):
+def nadir_preview(pid: str, mode: str = "blur", size: float = 25.0, photo: int | None = None, shape: str = "disc",
+                  rotation: int = 0):
     """View of the nadir on a 360° photo of the project (the given one, else the first), else on a sample."""
     src = None
     with db.open_project(pid) as conn:
@@ -282,7 +332,7 @@ def nadir_preview(pid: str, mode: str = "blur", size: float = 25.0, photo: int |
             row = conn.execute(q, (photo,) if photo else ()).fetchone()
             if row and Path(row[0]).is_file():
                 src = Path(row[0])
-    return _nadir_preview(src, mode, size, shape, nadir.mask_path(pid))
+    return _nadir_preview(src, mode, size, rotation, shape, _nadir_asset(pid, "logo"), _nadir_asset(pid, "mask"))
 
 
 @app.delete("/api/projects/{pid}", status_code=204)

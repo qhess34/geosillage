@@ -174,19 +174,25 @@ minimale et fenêtre de temps, pour ce projet ; *Enregistrer et recalculer*) et 
 anglais ; par défaut celle du navigateur ; s'applique aussi aux messages du serveur).
 
 **Nadir : floutage ou logo** (⚙ Réglages, photos 360°) : *Aucun*, *Floutage* (couleurs du sol autour étirées vers le
-centre puis floutées) ou *Logo* (une image PNG, transparence conservée, un seul logo pour toutes les sorties),
-avec la *Taille* (rayon en degrés). La zone couverte est centrée sur le **pôle bas de l'image**, sous la caméra
-(perche, casque), sans tenir compte du tangage. L'**aperçu** montre la vue vers le bas sur la photo affichée (sinon
-la première, ou une image d'exemple). *Enregistrer* vaut pour ce projet ; *Utiliser pour les nouveaux projets* en
-fait le réglage par défaut. Appliqué **seulement à l'export en mode Copier** (§ 8). Grisé dans un projet Panoramax,
-pour des photos plates, ou si `jpegtran` (paquet `libjpeg-turbo-progs`) est absent.
+centre puis floutées) ou *Logo* (une image PNG propre au projet, transparence conservée), avec la *Taille* (rayon en
+degrés) et, pour le logo, la *Rotation* (0 à 359°, sens horaire vu de dessus). La zone couverte est centrée sur le
+**pôle bas de l'image**, sous la caméra (perche, casque), sans tenir compte du tangage. L'**aperçu** montre la vue vers
+le bas sur la photo affichée (sinon la première, ou une image d'exemple). *Enregistrer* vaut pour ce projet (le choix
+du logo et le dessin sont enregistrés aussitôt) ; `Ctrl+Z` annule. Appliqué **seulement à l'export en mode Copier**
+(§ 8). Grisé dans un projet Panoramax, pour des photos plates, ou si `jpegtran` (paquet `libjpeg-turbo-progs`) est absent.
+
+**Profils de nadir** (un par matériel : casque, perche…) : un profil réunit mode, forme, taille, rotation, logo et zone,
+pour toutes les sorties. *Profil* en choisit un : ses réglages sont copiés dans le projet et restent modifiables.
+*Enregistrer comme nouveau profil* (avec un nom) ou *Écraser le profil* (confirmation) partent des réglages affichés ;
+*Renommer* prend le nom saisi ; *Supprimer le profil* (confirmation) ne change aucun projet. Un nouveau projet part du
+profil **Par défaut**, qui ne peut être ni renommé ni supprimé (il reprend vos anciens réglages par défaut).
 
 ![Réglages, section Nadir : floutage et aperçu](images/12-reglages-nadir.webp)
 
 Pour le floutage, **Zone dessinée** remplace le disque : sur l'aperçu, *Pinceau* (taille réglable), *Gomme* et
 *Polygone* (clic sur les sommets, double-clic pour fermer) ; *Effacer* vide la zone, *Revenir au disque* rétablit le
 disque. Le dessin est limité à **60° du nadir** (cercle pointillé), il est fixe dans le repère de la caméra (même
-endroit sur toutes les photos), enregistré avec le projet et repris par *Utiliser pour les nouveaux projets*. La zone
+endroit sur toutes les photos), enregistré avec le projet et avec les profils. La zone
 est remplie depuis les couleurs de son bord, floutée, avec un fondu de quelques degrés ; seule la bande du bas, jusqu'au
 point le plus haut de la zone, est réencodée. Une zone vide ne change rien. La zone dessinée est montrée en couleur (contour et voile léger) ; *Voir le résultat* la
 masque pour voir l'aperçu flouté seul, *Modifier la zone* la rétablit. Le logo reste un disque.

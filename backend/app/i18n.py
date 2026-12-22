@@ -40,6 +40,13 @@ EN: dict[str, str] = {
     "précision GPS (DOP)": "GPS accuracy (DOP)",
     "écart de cap (°)": "heading difference (°)",
     "forme du nadir": "nadir shape",
+    "rotation du logo (°)": "logo rotation (°)",
+    "Réglages du nadir": "Nadir settings",
+    "Profil de nadir appliqué": "Nadir profile applied",
+    "Profil introuvable": "Profile not found",
+    "Nom de profil : 1 à 60 caractères": "Profile name: 1 to 60 characters",
+    "Un profil porte déjà ce nom": "A profile already has this name",
+    "Le profil « Par défaut » ne peut être ni renommé ni supprimé": "The “Default” profile cannot be renamed or deleted",
     "nadir": "nadir", "taille du nadir (°)": "nadir size (°)",
     # nadir.py
     "Logo trop lourd (10 Mo au plus)": "Logo too large (10 MB at most)",

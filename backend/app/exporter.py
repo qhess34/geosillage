@@ -78,17 +78,19 @@ def _prepare_dir(path: Path, project_id: str, protected: set[str]) -> None:
 
 
 def _nadir_config(conn, mode: str, pid: str | None = None) -> tuple | None:
-    """(mode, size, logo, drawn mask) when the export covers the nadir: copy mode only, 360° ride projects, jpegtran present."""
+    """(mode, size, logo, drawn mask, logo rotation) when the export covers the nadir: copy mode only, 360° ride
+    projects, jpegtran present."""
     st = db.get_settings(conn)
     m = st.get("nadir_mode", "none")
     if mode != "copy" or m not in ("blur", "logo") or db.get_meta(conn, "kind", "ride") == "panoramax" or not nadir.available():
         return None
     mask = None
     if m == "blur" and st.get("nadir_shape") == "mask" and pid:
-        mask = nadir.mask_path(pid)
+        mask = nadir.asset(st, "mask", pid)
         if nadir.load_mask(mask) is None:
             return None  # empty zone: nothing to cover
-    return (m, float(st.get("nadir_size", nadir.DEFAULTS["nadir_size"])), nadir.logo_path(), mask)
+    return (m, float(st.get("nadir_size", nadir.DEFAULTS["nadir_size"])), nadir.asset(st, "logo", pid), mask,
+            st.get("nadir_logo_rotation", 0))
 
 
 def plan(conn, sequence_ids: list[int] | None) -> list[dict]:

@@ -67,27 +67,36 @@ def test_render_without_logo(tmp_path):
         nadir.render(_photo(tmp_path / "a.jpg"), "logo", 25, tmp_path / "absent.png")
 
 
-def test_settings_defaults_logo_and_preview(tmp_path, samples):
+def _png(size=(64, 64), colour=(0, 0, 255, 255)):
+    buf = io.BytesIO()
+    Image.new("RGBA", size, colour).save(buf, "PNG")
+    return buf.getvalue()
+
+
+def _profile(c, pid, name="", prid=None, **values):
+    body = {"project_id": pid, "nadir_mode": "none", "nadir_size": 25, **values}
+    if prid:
+        return c.put(f"/api/nadir/profiles/{prid}", json=body)
+    return c.post("/api/nadir/profiles", json={**body, "name": name}, headers=EN)
+
+
+def test_settings_logo_and_preview(tmp_path, samples):
     with TestClient(main.app) as c:
-        assert c.get("/api/nadir").json() == {"available": True, "logo": False, "defaults": {"nadir_mode": "none", "nadir_size": 25.0, "nadir_shape": "disc"}}
-        assert c.put("/api/nadir/defaults", json={"nadir_mode": "blur", "nadir_size": 30}).status_code == 200
         pid = c.post("/api/projects", json={"name": "N"}).json()["id"]
-        s = c.get(f"/api/projects/{pid}").json()["settings"]
-        assert (s["nadir_mode"], s["nadir_size"]) == ("blur", 30)  # new project: global defaults
         r = c.patch(f"/api/projects/{pid}", json={"settings": {"nadir_mode": "logo", "nadir_size": 20}})
         assert r.json()["settings"]["nadir_mode"] == "logo"
         r = c.patch(f"/api/projects/{pid}", json={"settings": {"nadir_mode": "x"}}, headers=EN)
         assert r.status_code == 422 and "nadir" in r.json()["detail"]
         assert c.patch(f"/api/projects/{pid}", json={"settings": {"nadir_size": 80}}).status_code == 422
-        # logo: PNG only, stored in DATA_DIR
-        assert c.put("/api/nadir/logo", content=b"not a png", headers=EN).json()["detail"] == "The logo must be a PNG picture"
-        assert c.get(f"/api/nadir/preview?mode=logo&size=20", headers=EN).json()["detail"] == "No logo: choose a PNG picture in the settings"
-        buf = io.BytesIO()
-        Image.new("RGBA", (64, 64), (0, 0, 255, 255)).save(buf, "PNG")
-        assert c.put("/api/nadir/logo", content=buf.getvalue()).status_code == 204
-        assert nadir.logo_path().is_file() and c.get("/api/nadir").json()["logo"]
+        assert c.patch(f"/api/projects/{pid}", json={"settings": {"nadir_logo_rotation": 360}}).status_code == 422
+        # logo: PNG only, per project
+        url = f"/api/projects/{pid}/nadir/logo"
+        assert c.put(url, content=b"not a png", headers=EN).json()["detail"] == "The logo must be a PNG picture"
+        assert c.get("/api/nadir/preview?mode=logo&size=20", headers=EN).json()["detail"] == "No logo: choose a PNG picture in the settings"
+        assert c.put(url, content=_png()).status_code == 204
+        assert c.get(url).status_code == 200 and c.get(f"/api/nadir?project={pid}").json()["logo"]
         # preview: sample without photos, then a photo of the project
-        for url in ("/api/nadir/preview?mode=blur&size=25", f"/api/projects/{pid}/nadir/preview?mode=logo&size=20"):
+        for url in ("/api/nadir/preview?mode=blur&size=25", f"/api/projects/{pid}/nadir/preview?mode=logo&size=20&rotation=90"):
             r = c.get(url)
             assert r.status_code == 200 and Image.open(io.BytesIO(r.content)).size == (360, 360)
         c.post(f"/api/projects/{pid}/import", json={"paths": [str(samples)]})
@@ -95,7 +104,71 @@ def test_settings_defaults_logo_and_preview(tmp_path, samples):
         jobs.wait_project(pid)
         r = c.get(f"/api/projects/{pid}/nadir/preview?mode=none&size=25")
         assert r.status_code == 200
-        assert c.delete("/api/nadir/logo").status_code == 204 and not nadir.logo_path().exists()
+        assert c.delete(f"/api/projects/{pid}/nadir/logo").status_code == 204
+        assert c.get(f"/api/projects/{pid}/nadir/logo").status_code == 404
+        c.post(f"/api/projects/{pid}/undo")  # the removal is undone: the logo is back
+        assert c.get(f"/api/projects/{pid}/nadir/logo").status_code == 200
+
+
+def test_profiles_crud_apply_and_undo(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(config, "PROJECTS_DIR", tmp_path / "projects")
+    with TestClient(main.app) as c:
+        assert [p["id"] for p in c.get("/api/nadir").json()["profiles"]] == ["default"]
+        a = c.post("/api/projects", json={"name": "A"}).json()["id"]
+        c.put(f"/api/projects/{a}/nadir/logo", content=_png())
+        c.put(f"/api/projects/{a}/nadir/mask", content=_mask_png([(0, 0, 9, 9)]))
+        r = _profile(c, a, " Casque ", nadir_mode="logo", nadir_size=30, nadir_shape="mask", nadir_logo_rotation=90)
+        assert r.status_code == 201 and r.json()["name"] == "Casque" and r.json()["logo"]
+        prid = r.json()["id"]
+        assert _profile(c, a, "casque").json()["detail"] == "A profile already has this name"
+        assert _profile(c, a, "x" * 61).status_code == 400
+        assert c.patch(f"/api/nadir/profiles/{prid}", json={"name": "Perche"}).json()["name"] == "Perche"
+        for r in (c.patch("/api/nadir/profiles/default", json={"name": "Z"}), c.delete("/api/nadir/profiles/default")):
+            assert r.status_code == 400
+        assert c.delete("/api/nadir/profiles/nope").status_code == 404
+
+        b = c.post("/api/projects", json={"name": "B"}).json()["id"]
+        c.patch(f"/api/projects/{b}", json={"settings": {"stop_min": 5}})
+        s = c.post(f"/api/projects/{b}/nadir/profile/{prid}").json()["settings"]
+        assert (s["nadir_mode"], s["nadir_size"], s["nadir_logo_rotation"]) == ("logo", 30, 90)
+        assert c.get(f"/api/projects/{b}/nadir/logo").content == c.get(f"/api/projects/{a}/nadir/logo").content
+        assert c.get(f"/api/projects/{b}/nadir/mask").status_code == 200
+        c.patch(f"/api/projects/{b}", json={"settings": {"stop_min": 6}})
+        c.post(f"/api/projects/{b}/undo")  # the profile is undone, not the other settings
+        s = c.get(f"/api/projects/{b}").json()["settings"]
+        assert (s["nadir_mode"], s["nadir_logo_rotation"], s["stop_min"]) == ("none", 0, 6)
+        assert c.get(f"/api/projects/{b}/nadir/logo").status_code == 404
+        c.post(f"/api/projects/{b}/redo")
+        assert c.get(f"/api/projects/{b}").json()["settings"]["nadir_mode"] == "logo"
+
+        # the default profile can be overwritten; new projects take it
+        assert _profile(c, a, prid="default", nadir_mode="blur", nadir_size=33).status_code == 200
+        d = c.post("/api/projects", json={"name": "D"}).json()["id"]
+        assert c.get(f"/api/projects/{d}").json()["settings"]["nadir_size"] == 33
+        assert c.get(f"/api/projects/{d}/nadir/logo").status_code == 200
+        assert c.delete(f"/api/nadir/profiles/{prid}").status_code == 204
+        assert c.get(f"/api/projects/{b}/nadir/logo").status_code == 200  # projects keep their copy
+
+
+def test_migration_of_the_former_defaults(tmp_path, monkeypatch):
+    from app import db
+
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(config, "PROJECTS_DIR", tmp_path / "projects")
+    (tmp_path / "defaults.json").write_text(json.dumps({"nadir_mode": "logo", "nadir_size": 18}))
+    (tmp_path / "nadir_logo.png").write_bytes(_png())
+    (tmp_path / "nadir_mask.png").write_bytes(_mask_png([(0, 0, 9, 9)]))
+    old = db.create_project("Ancien", meta={"settings": {"nadir_mode": "logo"}})
+    with TestClient(main.app) as c:
+        p = c.get("/api/nadir").json()["profiles"][0]
+        assert (p["id"], p["nadir_mode"], p["nadir_size"], p["logo"]) == ("default", "logo", 18, True)
+        assert c.get(f"/api/projects/{old}/nadir/logo").content == _png()  # former global logo
+        new = c.post("/api/projects", json={"name": "Nouveau"}).json()["id"]
+        assert c.get(f"/api/projects/{new}/nadir/logo").status_code == 200
+        assert c.get(f"/api/projects/{new}/nadir/mask").status_code == 200
+        c.put(f"/api/projects/{new}/nadir/logo", content=_png((8, 8)))
+        assert (tmp_path / "nadir_logo.png").read_bytes() == _png()  # nothing lost
 
 
 def _export(c, pid, out):
@@ -191,19 +264,11 @@ def test_drawn_zone_validation_and_api(tmp_path, samples):
         assert c.put(url, content=_mask_png([(0, 0, 61, 61)]), headers=EN).json()["detail"] == "The zone goes beyond 60° from the nadir"
         assert c.put(url, content=b"x", headers=EN).status_code == 400
         assert c.put(url, content=_mask_png([(0, 0, 40, 40)])).status_code == 204
-        assert nadir.mask_path(pid).is_file() and nadir.mask_path(pid).parent == config.DATA_DIR / "nadir_masks"
         assert Image.open(io.BytesIO(c.get(url).content)).size == (576, 576)
         assert c.put("/api/projects/not-an-id/nadir/mask", content=_mask_png([(0, 0, 9, 9)])).status_code in (404, 400)
         r = c.get(f"/api/projects/{pid}/nadir/preview?mode=blur&shape=mask")
         assert r.status_code == 200 and Image.open(io.BytesIO(r.content)).size == (360, 360)
-        # default of new projects: the project's zone is copied
-        assert c.put("/api/nadir/defaults", json={"nadir_mode": "blur", "nadir_size": 25, "nadir_shape": "mask", "mask_from": pid}).status_code == 200
-        pid2 = c.post("/api/projects", json={"name": "Z2"}).json()["id"]
-        assert c.get(f"/api/projects/{pid2}").json()["settings"]["nadir_shape"] == "mask"
-        assert nadir.mask_path(pid2).read_bytes() == nadir.mask_path(pid).read_bytes()
-        c.delete(f"/api/projects/{pid2}")
-        assert not nadir.mask_path(pid2).exists()
-        c.put("/api/nadir/defaults", json={"nadir_mode": "none", "nadir_size": 25})
+        assert c.delete(url).status_code == 204 and c.get(url).status_code == 404
 
 
 def test_export_with_drawn_zone(samples, tmp_path):
@@ -219,7 +284,7 @@ def test_export_with_drawn_zone(samples, tmp_path):
             assert exporter._nadir_config(conn, "copy", pid) is None  # empty zone: no processing
         c.put(f"/api/projects/{pid}/nadir/mask", content=_mask_png([(0, 0, 12, 12)]))
         with db.open_project(pid) as conn:
-            assert exporter._nadir_config(conn, "copy", pid)[3] == nadir.mask_path(pid)
+            assert exporter._nadir_config(conn, "copy", pid)[3].parent == config.DATA_DIR / "nadir_assets"
         rep = _export(c, pid, tmp_path / "out")
         assert rep["nadir"] == "blur" and rep["nadir_applied"] == rep["count"] > 0 and rep["nadir_failed"] == {}
 
@@ -534,3 +599,34 @@ def test_render_real_gopro_max_photo(tmp_path, mode):
     with Image.open(p) as r:
         assert r.format == "MPO" and r.n_frames == 2
     assert set(_validate(p)) <= set(_validate(src))
+
+
+def _arrow(path):
+    """Opaque red square on the upper half of a transparent canvas: its direction is visible."""
+    im = Image.new("RGBA", (200, 200), (0, 0, 0, 0))
+    im.paste((255, 0, 0, 255), (70, 0, 130, 90))
+    im.save(path)
+    return path
+
+
+def _red_centre(jpeg, size=25):
+    """Mean position (du right, dv down) of the red pixels on the view looking down."""
+    geo = nadir.Geo(5760, 2880, nadir._band_deg("logo", size), 16)
+    band = np.asarray(Image.open(io.BytesIO(jpeg)).convert("RGB"), np.float32)[geo.Y0 :]
+    az = geo.band_to_az(band)
+    red = (az[..., 0] > 180) & (az[..., 1] < 70) & (az[..., 2] < 70)
+    ys, xs = np.nonzero(red)
+    return (xs.mean() - geo.c) / geo.s, (ys.mean() - geo.c) / geo.s
+
+
+def test_export_rotated_logo_on_a_real_photo(tmp_path):
+    """Logo turned 90° clockwise, seen from above: what was at the top is now on the right."""
+    src = Path(__file__).parent / "data" / "gopromax.JPG"
+    logo = _arrow(tmp_path / "logo.png")
+    du, dv = _red_centre(nadir.render(src, "logo", 25, logo))
+    assert dv < -8 and abs(du) < 2
+    out = nadir.render(src, "logo", 25, logo, rotation=90)
+    du, dv = _red_centre(out)
+    assert du > 8 and abs(dv) < 2
+    geo = nadir.Geo(5760, 2880, nadir._band_deg("logo", 25), 16)
+    assert _crop(out, 5760, geo.Y0, tmp_path) == _crop(src.read_bytes(), 5760, geo.Y0, tmp_path)

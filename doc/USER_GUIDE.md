@@ -169,19 +169,25 @@ time window, for this project; *Save and recompute*), thresholds of the *Points 
 interface **Language** (French or English; by default the browser's; it also applies to the server messages).
 
 **Nadir: blur or logo** (⚙ Settings, 360° pictures): *None*, *Blur* (colours of the surrounding ground stretched
-towards the centre, then blurred) or *Logo* (a PNG picture, transparency kept, a single logo for all rides), with
-the *Size* (radius in degrees). The covered area is centred on the **bottom pole of the picture**, under the camera
-(pole, helmet), regardless of pitch. The **preview** shows the view looking down on the picture shown (else the first
-one, or a sample picture). *Save* applies to this project; *Use for new projects* makes it the default. Applied
-**only by an export in Copy mode** (§ 8). Greyed out in a Panoramax project, for flat pictures, or when `jpegtran`
-(package `libjpeg-turbo-progs`) is missing.
+towards the centre, then blurred) or *Logo* (a PNG picture belonging to the project, transparency kept), with the
+*Size* (radius in degrees) and, for the logo, the *Rotation* (0 to 359°, clockwise seen from above). The covered area is
+centred on the **bottom pole of the picture**, under the camera (pole, helmet), regardless of pitch. The **preview**
+shows the view looking down on the picture shown (else the first one, or a sample picture). *Save* applies to this
+project (the logo and the drawing are saved at once); `Ctrl+Z` undoes. Applied **only by an export in Copy mode** (§ 8).
+Greyed out in a Panoramax project, for flat pictures, or when `jpegtran` (package `libjpeg-turbo-progs`) is missing.
+
+**Nadir profiles** (one per equipment: helmet, pole…): a profile holds mode, shape, size, rotation, logo and zone, for
+all rides. *Profile* picks one: its settings are copied into the project and remain editable. *Save as new profile*
+(with a name) or *Overwrite profile* (confirmation) take the settings shown; *Rename* takes the typed name; *Delete
+profile* (confirmation) changes no project. A new project starts from the **Default** profile, which cannot be renamed
+or deleted (it takes over your former default settings).
 
 ![Settings, Nadir section: blur and preview](images/en/12-reglages-nadir.webp)
 
 For the blur, **Drawn zone** replaces the disc: on the preview, *Brush* (adjustable size), *Eraser* and *Polygon*
 (click the vertices, double-click to close); *Clear* empties the zone, *Back to the disc* restores the disc. Drawing is
 limited to **60° from the nadir** (dotted circle) and fixed in the camera frame (same place on every picture), saved
-with the project and taken over by *Use for new projects*. The zone is filled from the colours of its edge, blurred,
+with the project and with the profiles. The zone is filled from the colours of its edge, blurred,
 with a fade of a few degrees; only the bottom band, up to the highest point of the zone, is re-encoded. An empty zone
 changes nothing. The drawn zone is shown in colour (outline and light tint); *See the result* hides it to show the
 blurred preview alone, *Edit the zone* brings it back. The logo stays a disc.
