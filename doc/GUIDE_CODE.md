@@ -480,17 +480,21 @@ sinon ; hauteur non multiple → `NadirError`), décodage, calque en vue azimuta
 moyenne d'un anneau [R, R+4°] par azimut étirée vers le centre, flou gaussien, fondu de 4° ; logo : PNG RGBA, plus
 grand côté = diamètre), retour vers la bande (échantillonnage bilinéaire mis en cache par taille : `_band_map`,
 float32), réencodage avec les **tables de quantification et le sous-échantillonnage de la source**, puis
-`jpegtran -copy all -drop +0+Y0` : coefficients DCT au-dessus de la bande et segments APP identiques (vérifié :
-sinon `NadirError`). `render` renvoie des octets, n'écrit qu'en dossier temporaire ; ~0,8 s pour 5376 × 2688.
+`jpegtran -copy none -drop +0+Y0` : jpegtran ne fournit que les données d'image. `_rebuild` reconstruit le fichier
+= SOI + **tous les segments APPn/COM de la source**, octet pour octet et dans l'ordre + tables/SOF/SOS…EOI de jpegtran
+(SOF et DQT comparés à la source, sinon `NadirError`) : indépendant de ce que la version de jpegtran fait des marqueurs
+(échecs sur vraies GoPro avec `-copy all` malgré #94 et #95). Contrôle final : `meta_diff` (segments identiques sauf les
+entrées MPF ; message = marqueur, rang, position, tailles, jamais le contenu) et rognage sans perte au-dessus de la
+bande identique à la source. jpegtran 2.1.5 (Ubuntu 24.04, image Docker et sessions de développement). `render` renvoie des octets, n'écrit qu'en dossier temporaire ; ~0,8 s pour 5376 × 2688.
 **MPO** (GoPro MAX et MAX 2 : APP2 MPF + aperçu JPEG après l'EOI de l'image principale ; Pillow les ouvre au format
-`MPO`, sous-classe de `JpegImageFile`, accepté) : jpegtran ne garde que la 1re image et jette la suite, mais recopie
-l'APP2 MPF. `_mpf_tail` lit l'index (en-tête TIFF II/MM, tag `0xB002`, entrées de 16 octets) et vérifie sa cohérence
+`MPO`, sous-classe de `JpegImageFile`, accepté) : jpegtran ne garde que la 1re image et jette la suite. `_mpf_tail` lit l'index (en-tête TIFF II/MM, tag `0xB002`, entrées de 16 octets) et vérifie sa cohérence
 (sinon `NadirError`, copie brute). **La longueur déclarée de l'image 1 est fausse chez GoPro** (~1,7 ko de moins) : sa
 fin réelle est son EOI (`_jpeg_end`, parcours des marqueurs) ; écart toléré `MPF_SLACK` (8 ko) avec la valeur déclarée
 et avant l'image suivante (début = FFD8). `_mpf_reattach` remet les octets d'origine depuis cet EOI (aperçu identique
 octet pour octet) et corrige l'index : taille **exacte** de l'image 1 (acceptée par Pillow et `exiftool -validate`),
 offsets des suivantes (relatifs à l'en-tête MP) décalés. Échantillons : `make_samples.py --mpo [gopro]` (fixture
-`mpo_samples` : `gopro`).
+`mpo_samples` : `gopro`) ; `test_nadir._gopro_real` reproduit la structure d'un fichier réel (EXIF MM + MakerNote,
+XMP, MPF MM après les APP1, APP6 de 10 ko).
 
 Réglages : `nadir_mode` / `nadir_size` dans `DEFAULT_SETTINGS` (par projet, refusés pour un projet Panoramax ou de
 photos plates) ; défauts globaux dans `<DATA_DIR>/defaults.json` (`PUT /api/nadir/defaults`), copiés à la création

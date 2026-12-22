@@ -385,3 +385,130 @@ def test_export_copy_of_mpo_samples(mpo_samples, tmp_path):
         with Image.open(f) as r:
             assert r.format == "MPO" and r.n_frames == 2
         assert _second(f.read_bytes()) == _second(src.read_bytes())
+
+
+# ------------------------------------------------------------------ real GoPro MAX layout
+def _seg(marker: int, payload: bytes) -> bytes:
+    return bytes([0xFF, marker]) + struct.pack(">H", len(payload) + 2) + payload
+
+
+def _body(im, **kw) -> bytes:
+    """Tables + image data of a plain JPEG (its APP segments removed)."""
+    f = io.BytesIO()
+    im.save(f, "JPEG", quality=88, **kw)
+    b = f.getvalue()
+    segs, _ = nadir._header(b)
+    return b"".join(b[s:e] for m, s, e in segs if not nadir._is_meta(m)) + b[nadir._header(b)[1]:]
+
+
+def _exif_be() -> bytes:
+    """Big-endian EXIF: IFD0 (Make, Model, ExifIFD pointer) -> ExifIFD (MakerNote ~2 kB, DateTimeOriginal)."""
+    make, model, mn, dt = b"GoPro\0", b"GoPro Max\0", b"GoPro\0" + hashlib.sha256(b"mn").digest() * 64, b"2024:05:01 10:00:00\0"
+    ifd0, exif_ifd = 8, 8 + 2 + 3 * 12 + 4
+    data = exif_ifd + 2 + 2 * 12 + 4
+    d_make, d_model = data, data + len(make)
+    d_mn = d_model + len(model)
+    d_dt = d_mn + len(mn)
+    t = b"MM\0*" + struct.pack(">I", ifd0)
+    t += struct.pack(">H", 3) + struct.pack(">HHII", 0x010F, 2, len(make), d_make)
+    t += struct.pack(">HHII", 0x0110, 2, len(model), d_model) + struct.pack(">HHII", 0x8769, 4, 1, exif_ifd) + b"\0" * 4
+    t += struct.pack(">H", 2) + struct.pack(">HHII", 0x9003, 2, len(dt), d_dt)
+    t += struct.pack(">HHII", 0x927C, 7, len(mn), d_mn) + b"\0" * 4
+    return b"Exif\0\0" + t + make + model + mn + dt
+
+
+def _mpf_app(size1: int, size2: int, off2: int) -> bytes:
+    h = b"MM\0*" + struct.pack(">I", 8) + struct.pack(">H", 3)
+    h += struct.pack(">HHI", 0xB000, 7, 4) + b"0100" + struct.pack(">HHII", 0xB001, 4, 1, 2)
+    h += struct.pack(">HHII", 0xB002, 7, 32, 8 + 2 + 3 * 12 + 4) + b"\0" * 4
+    h += struct.pack(">IIIHH", 0x20030000, size1, 0, 0, 0) + struct.pack(">IIIHH", 0x00010002, size2, off2, 0, 0)
+    return _seg(0xE2, b"MPF\0" + h)
+
+
+def _gopro_real(path, W=1024, H=512, under=1733):
+    """Main JPEG: SOI, APP1 EXIF (MM, MakerNote), APP1 XMP, APP2 MPF, APP6 GoPro ~10 kB, tables, scan, EOI;
+    then the preview JPEG; MPF length of image 1 declared `under` bytes short (as on the GoPro MAX)."""
+    xmp = (b"http://ns.adobe.com/xap/1.0/\0<x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF xmlns:rdf="
+           b"'http://www.w3.org/1999/02/22-rdf-syntax-ns#'><rdf:Description xmlns:GPano='http://ns.google.com/photos/1.0/"
+           b"panorama/' GPano:ProjectionType='equirectangular'/></rdf:RDF></x:xmpmeta>")
+    head = _seg(0xE1, _exif_be()) + _seg(0xE1, xmp)
+    app6 = _seg(0xE6, b"GoPro\0" + hashlib.sha256(b"gpmf").digest() * 320)
+    body = _body(Image.effect_mandelbrot((W, H), (-2, -1.2, 1, 1.2), 60).convert("RGB"), subsampling=2)
+    pv = b"\xff\xd8" + _body(Image.effect_mandelbrot((W // 8, H // 8), (-1, -1, 1, 1), 30).convert("RGB"))
+    size1 = 2 + len(head) + len(_mpf_app(0, 0, 0)) + len(app6) + len(body)
+    mph = 2 + len(head) + 8  # MP header: after FFE2, length, "MPF\0"
+    main_ = b"\xff\xd8" + head + _mpf_app(size1 - under, len(pv), size1 - mph) + app6 + body
+    path.write_bytes(main_ + pv)
+    return path
+
+
+def _metas(b):
+    return [(m, b[s:e]) for m, s, e in nadir._header(b)[0] if nadir._is_meta(m)]
+
+
+@pytest.mark.parametrize("mode", ["blur", "logo"])
+def test_render_real_gopro_layout(tmp_path, mode):
+    src = _gopro_real(tmp_path / "g.jpg")
+    orig = src.read_bytes()
+    with Image.open(src) as r:
+        assert r.format == "MPO" and r.n_frames == 2
+    assert len(_metas(orig)[3][1]) > 10_000 and [m for m, _ in _metas(orig)] == [0xE1, 0xE1, 0xE2, 0xE6]
+    logo = tmp_path / "logo.png"
+    Image.new("RGBA", (200, 100), (200, 30, 30, 200)).save(logo)
+    out = nadir.render(src, mode, 25, logo)
+    geo = nadir.Geo(1024, 512, nadir._band_deg(mode, 25), 16)
+    assert _crop(out, 1024, geo.Y0, tmp_path) == _crop(orig, 1024, geo.Y0, tmp_path)
+    a, b = _metas(out), _metas(orig)
+    assert [x == y for x, y in zip(a, b)] == [True, True, False, True] and len(a) == 4  # only the MPF index changes
+    assert nadir.meta_diff(out, orig) is None
+    end = nadir._jpeg_end(orig)
+    en = nadir._mpf_entries(out, nadir._mpf(out))
+    assert en[0][1] == len(out) - len(orig) + end and out.endswith(orig[end:]) and _second(out) == _second(orig)
+    p = tmp_path / "out.jpg"
+    p.write_bytes(out)
+    with Image.open(p) as r:
+        assert r.format == "MPO" and r.n_frames == 2
+    assert set(_validate(p)) <= set(_validate(src))
+
+
+def test_render_does_not_depend_on_jpegtran_markers(tmp_path, monkeypatch):
+    """jpegtran reorders, drops or adds APP segments: the header is rebuilt from the source all the same."""
+    src = _gopro_real(tmp_path / "g.jpg")
+    ref = nadir.render(src, "blur", 25)
+    run = nadir._run
+
+    def shuffled(cmd):
+        b = run(cmd)
+        segs, sos = nadir._header(b)
+        tables = [b[s:e] for m, s, e in segs if not nadir._is_meta(m)]
+        bogus = [_seg(0xE0, b"JFIF\0\1\1\0\0\1\0\1\0\0"), _seg(0xEE, b"Adobe\0\144\0\0\0\0\1")]
+        return b"\xff\xd8" + tables[0] + bogus[1] + b"".join(tables[1:]) + bogus[0] + b[sos:]
+
+    monkeypatch.setattr(nadir, "_run", shuffled)
+    assert nadir.render(src, "blur", 25) == ref
+
+
+def test_render_refuses_other_tables_and_names_the_changed_segment(tmp_path, monkeypatch):
+    src = _gopro_real(tmp_path / "g.jpg")
+    orig = src.read_bytes()
+    out = nadir.render(src, "blur", 25)
+    # a tag lost / changed: the message gives the segment (marker, rank, position, sizes), not its contents
+    segs = nadir._header(out)[0]
+    m, s, e = [x for x in segs if x[0] == 0xE6][0]
+    msg = nadir.meta_diff(out[:s] + out[e:], orig)
+    assert msg.startswith("APP6 n°4 @") and "→ -" in msg and str(e - s) in msg
+    m, s, e = [x for x in segs if x[0] == 0xE1][0]
+    msg = nadir.meta_diff(out[:s + 20] + b"\0" + out[s + 21 :], orig)
+    assert msg.startswith("APP1 n°1 @2 : APP1 ") and "43.6" not in msg
+    # jpegtran with other quantization tables: clear error
+    run = nadir._run
+
+    def requant(cmd):
+        b = bytearray(run(cmd))
+        i = b.index(b"\xff\xdb") + 5
+        b[i] = b[i] ^ 1
+        return bytes(b)
+
+    monkeypatch.setattr(nadir, "_run", lambda cmd: requant(cmd) if "-drop" in cmd else run(cmd))
+    with pytest.raises(nadir.NadirError, match="tables de quantification"):
+        nadir.render(src, "blur", 25)
