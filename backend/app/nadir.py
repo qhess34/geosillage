@@ -374,20 +374,57 @@ def _mpf_entries(b: bytes, mp) -> list[list[int]]:
     return [list(struct.unpack(e + "III", b[pos + 16 * k : pos + 16 * k + 12])) for k in range(cnt)]
 
 
+def _jpeg_end(b: bytes) -> int | None:
+    """End of the first JPEG in `b` (just after its EOI), by walking the markers; None if malformed."""
+    if b[:2] != b"\xff\xd8":
+        return None
+    i = 2
+    while i + 4 <= len(b):
+        if b[i] != 0xFF:
+            return None
+        m = b[i + 1]
+        if m == 0xFF:  # fill byte
+            i += 1
+            continue
+        if m == 0xD9:
+            return i + 2
+        if 0xD0 <= m <= 0xD7 or m == 0x01:
+            i += 2
+            continue
+        i += 2 + struct.unpack(">H", b[i + 2 : i + 4])[0]
+        if m == 0xDA:  # entropy-coded data: up to the next marker other than FF00 / RSTn
+            while True:
+                i = b.find(b"\xff", i)
+                if i < 0 or i + 1 >= len(b):
+                    return None
+                if b[i + 1] == 0 or 0xD0 <= b[i + 1] <= 0xD7 or b[i + 1] == 0xFF:
+                    i += 1 if b[i + 1] == 0xFF else 2
+                    continue
+                break
+    return None
+
+
+MPF_SLACK = 8192  # GoPro MAX declares image 1 ~1.7 kB shorter than it is; more than this = really inconsistent
+
+
 def _mpf_tail(b: bytes) -> tuple[bytes, int]:
-    """Bytes after the first image of an MPO (the other images, unchanged) and the first image's length."""
+    """Bytes after the first image of an MPO (the other images, unchanged) and the first image's real length.
+    The declared length of image 1 is not trusted (wrong on GoPro MAX files): its end is its EOI."""
     mp = _mpf(b)
     if mp is None:
         return b"", len(b)
     ents = _mpf_entries(b, mp)
-    size0 = ents[0][1]
-    ok = ents[0][2] == 0 and 4 <= size0 <= len(b) and b[size0 - 2 : size0] == b"\xff\xd9"
+    end = _jpeg_end(b)
+    ok = ents[0][2] == 0 and end is not None and abs(ents[0][1] - end) <= MPF_SLACK
+    starts = []
     for _, size, off in ents[1:]:
         a = mp[1] + off
-        ok = ok and size0 <= a and a + size <= len(b) and b[a : a + 2] == b"\xff\xd8"
+        ok = ok and end is not None and end <= a and a + size <= len(b) and b[a : a + 2] == b"\xff\xd8"
+        starts.append(a)
+    ok = ok and (not starts or min(starts) - end <= MPF_SLACK)  # at most a little padding before image 2
     if not ok:
         raise NadirError("Index MPF incohérent : nadir non appliqué")
-    return b[size0:], size0
+    return b[end:], end
 
 
 def _mpf_reattach(out: bytes, src: bytes, tail: bytes, size0: int) -> bytes:
