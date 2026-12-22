@@ -485,9 +485,12 @@ sinon `NadirError`). `render` renvoie des octets, n'écrit qu'en dossier tempora
 **MPO** (GoPro MAX et MAX 2 : APP2 MPF + aperçu JPEG après l'EOI de l'image principale ; Pillow les ouvre au format
 `MPO`, sous-classe de `JpegImageFile`, accepté) : jpegtran ne garde que la 1re image et jette la suite, mais recopie
 l'APP2 MPF. `_mpf_tail` lit l'index (en-tête TIFF II/MM, tag `0xB002`, entrées de 16 octets) et vérifie sa cohérence
-(sinon `NadirError`, copie brute) ; `_mpf_reattach` remet les octets d'origine après la 1re image (aperçu identique
-octet pour octet) et corrige l'index : taille de l'image 1, offsets des suivantes (relatifs à l'en-tête MP) décalés.
-Échantillons : `make_samples.py --mpo` (fixture `mpo_samples`).
+(sinon `NadirError`, copie brute). **La longueur déclarée de l'image 1 est fausse chez GoPro** (~1,7 ko de moins) : sa
+fin réelle est son EOI (`_jpeg_end`, parcours des marqueurs) ; écart toléré `MPF_SLACK` (8 ko) avec la valeur déclarée
+et avant l'image suivante (début = FFD8). `_mpf_reattach` remet les octets d'origine depuis cet EOI (aperçu identique
+octet pour octet) et corrige l'index : taille **exacte** de l'image 1 (acceptée par Pillow et `exiftool -validate`),
+offsets des suivantes (relatifs à l'en-tête MP) décalés. Échantillons : `make_samples.py --mpo [gopro]` (fixture
+`mpo_samples` : `gopro`).
 
 Réglages : `nadir_mode` / `nadir_size` dans `DEFAULT_SETTINGS` (par projet, refusés pour un projet Panoramax ou de
 photos plates) ; défauts globaux dans `<DATA_DIR>/defaults.json` (`PUT /api/nadir/defaults`), copiés à la création

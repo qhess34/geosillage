@@ -5,6 +5,7 @@ import json
 import io
 import struct
 import subprocess
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -312,9 +313,22 @@ def _validate(p):
     return sorted(line for line in r.stdout.splitlines() if "xpacket" not in line)
 
 
-@pytest.mark.parametrize("mode", ["blur", "logo"])
-def test_render_mpo_keeps_the_preview_and_fixes_the_mpf_index(tmp_path, mode):
+def _gopro(path):
+    """MPO as the GoPro MAX writes it: image 1 declared ~1.7 kB shorter than it is."""
+    import sys
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+    from make_samples import gopro_mpf
+
+    path.write_bytes(gopro_mpf(path.read_bytes()))
+    return path
+
+
+@pytest.mark.parametrize("mode,gopro", [("blur", False), ("logo", False), ("blur", True)])
+def test_render_mpo_keeps_the_preview_and_fixes_the_mpf_index(tmp_path, mode, gopro):
     src = _mpo(tmp_path / "a.jpg")
+    if gopro:
+        _gopro(src)
     assert Image.open(src).format == "MPO"
     orig = src.read_bytes()
     logo = tmp_path / "logo.png"
@@ -326,15 +340,17 @@ def test_render_mpo_keeps_the_preview_and_fixes_the_mpf_index(tmp_path, mode):
     a, b = nadir.app_segments(out), nadir.app_segments(orig)
     assert len(a) == len(b) and [x == y for x, y in zip(a, b)].count(False) == 1
     eo, en = nadir._mpf_entries(orig, nadir._mpf(orig)), nadir._mpf_entries(out, nadir._mpf(out))
-    assert en[0][1] != eo[0][1] and out[en[0][1] - 2 : en[0][1]] == b"\xff\xd9"
-    assert _second(out) == _second(orig) and out.endswith(orig[eo[0][1]:])  # preview byte for byte
+    end = nadir._jpeg_end(orig)  # real end of image 1 (declared length is wrong on GoPro files)
+    assert (end != eo[0][1]) == gopro and en[0][1] == len(out) - len(orig) + end
+    assert out[en[0][1] - 2 : en[0][1]] == b"\xff\xd9" and en[0][1] != eo[0][1]
+    assert _second(out) == _second(orig) and out.endswith(orig[end:])  # preview byte for byte
     p = tmp_path / "out.jpg"
     p.write_bytes(out)
     with Image.open(p) as r:
         assert r.format == "MPO" and r.n_frames == 2 and r.size == (1024, 512)
         r.seek(1)
         assert r.size == (128, 64)
-    assert _validate(p) == _validate(src)  # no new ExifTool error or warning
+    assert set(_validate(p)) <= set(_validate(src))  # no new ExifTool error or warning
     mp2 = lambda f: subprocess.run(["exiftool", "-b", "-MPImage2", str(f)], capture_output=True)
     assert mp2(p).stdout == _second(orig) and b"Error" not in mp2(p).stderr  # ExifTool follows the fixed index
     # ExifTool still reads it and can write it (export writes the tags after the nadir)
