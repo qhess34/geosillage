@@ -192,7 +192,7 @@ profil **Par défaut**, qui ne peut être ni renommé ni supprimé (il reprend v
 ![Réglages, section Nadir : floutage et aperçu](images/12-reglages-nadir.webp)
 
 Pour le floutage, **Zone dessinée** remplace le disque : sur l'aperçu, *Pinceau* (taille réglable), *Gomme* et
-*Polygone* (clic sur les sommets, double-clic pour fermer) ; *Effacer* vide la zone, *Revenir au disque* rétablit le
+*Polygone* (clic sur les sommets, glisser un sommet pour le déplacer, double-clic pour fermer) ; *Effacer* vide la zone, *Revenir au disque* rétablit le
 disque. Le dessin est limité à **75° du nadir** (cercle pointillé), il est fixe dans le repère de la caméra (même
 endroit sur toutes les photos), enregistré avec le projet et avec les profils. La zone
 est remplie depuis les couleurs de son bord, floutée, avec un fondu de quelques degrés ; seule la bande du bas, jusqu'au

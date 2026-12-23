@@ -187,7 +187,7 @@ or deleted (it takes over your former default settings).
 ![Settings, Nadir section: blur and preview](images/en/12-reglages-nadir.webp)
 
 For the blur, **Drawn zone** replaces the disc: on the preview, *Brush* (adjustable size), *Eraser* and *Polygon*
-(click the vertices, double-click to close); *Clear* empties the zone, *Back to the disc* restores the disc. Drawing is
+(click the vertices, drag a vertex to move it, double-click to close); *Clear* empties the zone, *Back to the disc* restores the disc. Drawing is
 limited to **75° from the nadir** (dotted circle) and fixed in the camera frame (same place on every picture), saved
 with the project and with the profiles. The zone is filled from the colours of its edge, blurred,
 with a fade of a few degrees; only the bottom band, up to the highest point of the zone, is re-encoded. An empty zone

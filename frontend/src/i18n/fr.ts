@@ -70,7 +70,7 @@ export const fr = {
   'settings.nadir.brush': 'Pinceau',
   'settings.nadir.eraser': 'Gomme',
   'settings.nadir.polygon': 'Polygone',
-  'settings.nadir.polyHelp': 'Cliquez les sommets, double-clic pour fermer.',
+  'settings.nadir.polyHelp': 'Cliquez les sommets, glissez-les pour les déplacer, double-clic pour fermer.',
   'settings.nadir.brushSize': 'Taille du pinceau',
   'settings.nadir.seeResult': 'Voir le résultat',
   'settings.nadir.editZone': 'Modifier la zone',

@@ -233,11 +233,18 @@ function MaskCanvas({ pid, onChange, children }: { pid: string; onChange: (blob:
   const store = useRef<HTMLCanvasElement | null>(null)
   const [tool, setTool] = useState<Tool>('brush')
   const [deg, setDeg] = useState(6) // brush diameter, degrees
-  const [poly, setPoly] = useState<[number, number][]>([])
+  const [, setPoly] = useState<[number, number][]>([])
+  const polyRef = useRef<[number, number][]>([]) // the same vertices, current inside the pointer handlers
+  const drag = useRef<number | null>(null) // index of the vertex being moved
+  const skipClick = useRef(false) // a press on a vertex is not a new vertex
+  const setPts = (next: [number, number][]) => {
+    polyRef.current = next
+    setPoly(next)
+  }
   const [result, setResult] = useState(false) // true: the overlay is hidden to see the blurred preview alone
   const last = useRef<[number, number] | null>(null)
   const get = () => (store.current ??= Object.assign(document.createElement('canvas'), { width: MV, height: MV }))
-  const redraw = (pts: [number, number][] = poly) => {
+  const redraw = (pts: [number, number][] = polyRef.current) => {
     const cv = view.current
     const g = cv?.getContext('2d')
     if (!cv || !g) return
@@ -270,6 +277,15 @@ function MaskCanvas({ pid, onChange, children }: { pid: string; onChange: (blob:
     g.beginPath()
     pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)))
     g.stroke()
+    g.fillStyle = '#ffd400' // vertex handles, to grab and move
+    g.strokeStyle = '#333'
+    g.lineWidth = 2
+    for (const [x, y] of pts) {
+      g.beginPath()
+      g.arc(x, y, 12, 0, 2 * Math.PI)
+      g.fill()
+      g.stroke()
+    }
   }
   useEffect(() => {
     const im = new Image()
@@ -323,45 +339,73 @@ function MaskCanvas({ pid, onChange, children }: { pid: string; onChange: (blob:
     g.restore()
     redraw()
   }
+  // index of the vertex under the pointer (about 14 px on screen), -1 if none
+  const vertexAt = (p: [number, number]) => {
+    const tol = (14 * MV) / view.current!.getBoundingClientRect().width
+    return polyRef.current.findIndex(([x, y]) => Math.hypot(x - p[0], y - p[1]) <= tol)
+  }
   const down = (e: React.PointerEvent) => {
-    if (tool === 'polygon' || result) return
+    if (result) return
+    if (tool === 'polygon') {
+      const i = vertexAt(pos(e))
+      if (i >= 0) {
+        drag.current = i
+        skipClick.current = true
+        e.currentTarget.setPointerCapture(e.pointerId)
+      }
+      return
+    }
     e.currentTarget.setPointerCapture(e.pointerId)
     last.current = pos(e)
     stroke(last.current, last.current)
   }
   const move = (e: React.PointerEvent) => {
+    if (drag.current !== null) {
+      const p = pos(e)
+      const i = drag.current
+      const next = polyRef.current.map((q, j) => (j === i ? p : q))
+      setPts(next)
+      redraw(next)
+      return
+    }
     if (!last.current) return
     const p = pos(e)
     stroke(last.current, p)
     last.current = p
   }
   const up = () => {
+    if (drag.current !== null) {
+      drag.current = null
+      return
+    }
     if (last.current) {
       last.current = null
       commit()
     }
   }
   const click = (e: React.MouseEvent) => {
-    if (tool !== 'polygon' || result || e.detail > 1) return
-    const next = [...poly, pos(e)]
-    setPoly(next)
+    const skip = skipClick.current
+    skipClick.current = false
+    if (skip || tool !== 'polygon' || result || e.detail > 1) return
+    const next = [...polyRef.current, pos(e)]
+    setPts(next)
     redraw(next)
   }
   const close = (e: React.MouseEvent) => {
-    if (tool !== 'polygon' || poly.length < 2) return
+    if (tool !== 'polygon' || polyRef.current.length < 2) return
     const g = ctx()
     g.beginPath()
-    poly.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)))
+    polyRef.current.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)))
     g.closePath()
     g.fill()
     g.restore()
-    setPoly([])
+    setPts([])
     commit()
     e.preventDefault()
   }
   const clear = () => {
     get().getContext('2d')!.clearRect(0, 0, MV, MV)
-    setPoly([])
+    setPts([])
     commit()
   }
   return (
@@ -371,7 +415,7 @@ function MaskCanvas({ pid, onChange, children }: { pid: string; onChange: (blob:
       <div className="row wrap">
         {(['brush', 'eraser', 'polygon'] as Tool[]).map((k) => (
           <label key={k}>
-            <input type="radio" name="nadir-tool" checked={tool === k} onChange={() => (setTool(k), setPoly([]), redraw([]))} /> {t(`settings.nadir.${k}` as Key)}
+            <input type="radio" name="nadir-tool" checked={tool === k} onChange={() => (setTool(k), setPts([]), redraw([]))} /> {t(`settings.nadir.${k}` as Key)}
           </label>
         ))}
         {tool === 'polygon' ? (
