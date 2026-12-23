@@ -180,3 +180,37 @@ test('nadir : gomme au milieu de la zone, bouton Voir le résultat', async ({ pa
   await expect(cv).toBeVisible()
   await expect(sec.getByTestId('nadir-result')).toHaveText('Voir le résultat')
 })
+
+test('nadir : sommets du polygone déplaçables', async ({ page, request }, info) => {
+  const name = `Sommets du polygone ${info.retry}` // a retry finds the project of the first attempt
+  const pid = await newProject(request, name)
+  await openProject(page, name)
+  await page.getByRole('button', { name: /Réglages/ }).click()
+  const sec = page.locator('.nadir-settings')
+  await sec.getByLabel('Floutage').check()
+  await sec.getByLabel('Zone dessinée').check()
+  const cv = sec.getByTestId('nadir-canvas')
+  await sec.getByLabel('Polygone').check() // the toolbar row changes: measure the canvas after it
+  await cv.scrollIntoViewIfNeeded()
+  const box = (await cv.boundingBox())!
+  const at = (fx: number, fy: number) => ({ x: box.x + box.width * fx, y: box.y + box.height * fy })
+  for (const [x, y] of [[0.4, 0.4], [0.6, 0.4], [0.6, 0.6]]) await page.mouse.click(at(x, y).x, at(x, y).y)
+  // drag the vertex (0.6, 0.4) to (0.8, 0.4): it moves, no vertex is added
+  await page.mouse.move(at(0.6, 0.4).x, at(0.6, 0.4).y)
+  await page.mouse.down()
+  await page.mouse.move(at(0.8, 0.4).x, at(0.8, 0.4).y, { steps: 5 })
+  await page.mouse.up()
+  await page.mouse.dblclick(at(0.4, 0.6).x, at(0.4, 0.6).y)
+  await expect.poll(async () => (await request.get(`/api/projects/${pid}/nadir/mask`)).status()).toBe(200)
+  // the moved corner now reaches (0.7, 0.45), which the first shape (corner at 0.6) did not
+  const pixel = (fx: number, fy: number) =>
+    page.evaluate(async ([url, x, y]) => {
+      const bm = await createImageBitmap(await (await fetch(url)).blob())
+      const c = new OffscreenCanvas(bm.width, bm.height)
+      const g = c.getContext('2d')!
+      g.drawImage(bm, 0, 0)
+      return g.getImageData(Math.round(x * bm.width), Math.round(y * bm.height), 1, 1).data[0]
+    }, [`/api/projects/${pid}/nadir/mask`, fx, fy] as const)
+  expect(await pixel(0.7, 0.45)).toBeGreaterThan(127)
+  expect(await pixel(0.5, 0.5)).toBeGreaterThan(127)
+})

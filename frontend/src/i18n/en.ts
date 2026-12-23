@@ -95,7 +95,7 @@ export const en: Record<Key, string> = {
   'settings.nadir.brush': 'Brush',
   'settings.nadir.eraser': 'Eraser',
   'settings.nadir.polygon': 'Polygon',
-  'settings.nadir.polyHelp': 'Click the vertices, double-click to close.',
+  'settings.nadir.polyHelp': 'Click the vertices, drag them to move them, double-click to close.',
   'settings.nadir.brushSize': 'Brush size',
   'settings.nadir.seeResult': 'See the result',
   'settings.nadir.editZone': 'Edit the zone',
