@@ -31,6 +31,31 @@ test('nadir : floutage, logo, rotation et aperçu', async ({ page, request }) =>
   await expect.poll(async () => (await settings()).nadir_logo_rotation).toBe(90)
 })
 
+test('nadir : aperçu de même taille en floutage, zone dessinée et logo', async ({ page, request }) => {
+  await newProject(request, 'Taille aperçu nadir')
+  await openProject(page, 'Taille aperçu nadir')
+  await page.getByRole('button', { name: /Réglages/ }).click()
+  const sec = page.locator('.nadir-settings')
+  const preview = sec.getByRole('img', { name: /Aperçu/ })
+  const size = async () => {
+    const b = (await preview.boundingBox())!
+    return [Math.round(b.width), Math.round(b.height)]
+  }
+  await sec.getByLabel('Floutage').check()
+  await expect(preview).toBeVisible()
+  const blur = await size()
+  expect(blur).toEqual([240, 240])
+  await sec.getByLabel('Zone dessinée').check()
+  await expect(sec.getByTestId('nadir-canvas')).toBeVisible()
+  expect(await size()).toEqual(blur)
+  await sec.getByLabel('Logo', { exact: true }).check()
+  await expect(sec).toContainText('Aucun logo')
+  await sec.getByTestId('nadir-logo-file').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: PNG })
+  await expect(sec.getByRole('img', { name: 'Logo' })).toBeVisible()
+  await expect(preview).toBeVisible()
+  expect(await size()).toEqual(blur)
+})
+
 test('nadir : enregistrer, choisir, renommer et supprimer un profil', async ({ page, request }) => {
   await newProject(request, 'Profil source')
   await openProject(page, 'Profil source')
