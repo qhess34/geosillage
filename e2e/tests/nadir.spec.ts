@@ -44,7 +44,7 @@ test('nadir : aperçu de même taille en floutage, zone dessinée et logo', asyn
   await sec.getByLabel('Floutage').check()
   await expect(preview).toBeVisible()
   const blur = await size()
-  expect(blur).toEqual([240, 240])
+  expect(blur).toEqual([360, 360])
   await sec.getByLabel('Zone dessinée').check()
   await expect(sec.getByTestId('nadir-canvas')).toBeVisible()
   expect(await size()).toEqual(blur)
